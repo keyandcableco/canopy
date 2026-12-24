@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8"><title>Canopy: look at the jungle</title>
+<!-- The world without the game: for pictures and timing (tools/shoot.mjs). Drag to look, WASD to move, E and Q for up and down, Shift to go faster.
+     ?q=high|low  &seed=  &stand-in=1 (the make-believe jungle)  &density= (1; more also moves windows and the tour)  &cam=x,y,z,yaw,pitch  &fixed (no dynamic resolution) -->
+<style>html, body { margin: 0; height: 100%; background: #0c110c; overflow: hidden } canvas { display: block; width: 100vw; height: 100vh } #say { position: fixed; left: 16px; bottom: 12px; color: #cfd8c8; font: 13px system-ui }</style>
+<canvas id="c"></canvas><div id="say">growing...</div>
+<script type="module">
+import { Stage } from './js/render/stage.js';
+import { SEED, SUN } from './js/const.js';
+const Q = new URLSearchParams(location.search), say = document.getElementById('say'), T0 = performance.now(), times = window.TIMES = {}, lap = k => { times[k] = +((performance.now() - T0) / 1000).toFixed(2); };
+const S = window.STAGE = new Stage(document.getElementById('c'), { quality: Q.get('q') || 'high' }), fake = Q.has('stand-in'); lap('stage');
+S.auto = false; let J, SI = fake ? await import('./js/render/stand-in.js') : null;
+if (fake) await S.load(u => u, undefined, await SI.standInAssets()); else await S.load(u => 'assets/' + u, p => { say.textContent = `loading ${Math.round(p * 100)}%`; }); lap('assets');
+if (fake && Q.get('stand-in') === '1') J = SI.standInJungle(); else { const { growJungle } = await import('./js/grow/index.js'); J = growJungle({ seed: +(Q.get('seed') || SEED), meshes: S.meshes, density: +(Q.get('density') || 1), surfaces: S.assets.json.surfaces }); } window.JUNGLE = J; lap('grown');
+await S.setWorld(J); lap('on the card');
+
+const C = S.camera, rad = Math.PI / 180, raf = () => new Promise(r => requestAnimationFrame(r)), V = (a, b) => a.map((x, i) => x + b[i]); C.rotation.order = 'YXZ'; const CLOCK = 12;      // the still pictures' moment
+// a still: camera there, then enough frames for the smoothing, the mist and the exposure to settle
+const settle = async (n = 40) => { S.snap(); S.render(0, CLOCK); S.render(0, CLOCK); S.snap(); for (let i = 0; i < n; i++) { S.render(0, CLOCK); if (i % 8 === 7) await raf(); } };
+window.CAM = async (x, y, z, yaw = 0, pitch = 0) => { moving = false; C.position.set(x, y, z); C.rotation.set(pitch * rad, yaw * rad, 0); await settle(); };
+const look = async (p, d) => CAM(p[0], p[1], p[2], Math.atan2(-d[0], -d[2]) / rad, Math.atan2(d[1], Math.hypot(d[0], d[2])) / rad);
+// the tour as a smooth closed curve through its points, by distance along it
+const P = J.tour, N = P.length, curve = u => { u = (u % 1 + 1) % 1 * N; const i = Math.floor(u), f = u - i, a = P[(i + N - 1) % N], b = P[i], c = P[(i + 1) % N], d = P[(i + 2) % N]; return b.map((_, k) => .5 * (2 * b[k] + (c[k] - a[k]) * f + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * f * f + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * f * f * f)); };
+const M = 1200, len = [0]; for (let i = 1, q = curve(0); i <= M; i++) { const p = curve(i / M); len.push(len[i - 1] + Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])); q = p; } window.TOURLEN = len[M];
+const at = s => { const L = (s % 1 + 1) % 1 * len[M]; let a = 0, b = M; while (b - a > 1) { const m = a + b >> 1; len[m] > L ? b = m : a = m; } return curve((a + (L - len[a]) / (len[b] - len[a] || 1)) / M); };
+const pose = s => { const p = at(s), q = at(s + 3.5 / len[M]), d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]; C.position.set(...p); C.rotation.set(Math.atan2(d[1], Math.hypot(d[0], d[2])) * .8, Math.atan2(-d[0], -d[2]), 0); return p; };
+window.TOUR = async s => { moving = false; pose(s); await settle(); };
+// a still from the middle of a flight along the tour, at v metres a second, motion blur and all
+window.FLY = async (s, v = 12, frames = 40) => { moving = false; const ds = v / 60 / len[M]; pose(s - ds * frames); S.snap(); for (let i = frames; i >= 0; i--) { pose(s - ds * i); S.render(1 / 60, CLOCK + (frames - i) / 60); if (i % 4 === 0) await raf(); } };
+window.WINDOW = async (i, back = 3) => { const w = J.windows[(i % J.windows.length + J.windows.length) % J.windows.length]; await look(V(w.c, w.n.map(x => -x * back)), w.n); };
+window.SPAWN = async (yaw = 0, pitch = 0) => CAM(...J.spawn.p, J.spawn.yaw / rad + yaw, pitch);
+window.TOSUN = async (x, y, z, pitch = 10) => CAM(x, y, z, Math.atan2(-SUN[0], -SUN[2]) / rad, pitch);
+// n frames round the tour, the card finished each time. ms: the whole frame as the card and the page need it, one after the other; gpu: the card's own clock where it has one
+window.BENCH = async (n = 120) => { moving = false; const { gl, clock } = S, one = new Uint8Array(4), ms = [], cpu = []; S.setScale(1); S.auto = false; let worst = 0, where = 0; clock.poll(); pose(0); for (let i = 0; i < 6; i++) { S.render(1 / 60, CLOCK); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); } const gpu = [];
+  for (let i = 0; i < n; i++) { const s = i / n, fly = 14 / 60 / len[M]; pose(s - fly); S.render(1 / 60, CLOCK + i / 60); pose(s); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); const a = performance.now(); S.render(1 / 60, CLOCK + i / 60); const b = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); const c = performance.now() - a; ms.push(c); cpu.push(b - a); await raf(); await raf(); clock.poll(); if (clock.last) { gpu.push(clock.last); if (clock.last > worst) { worst = clock.last; where = i / n; } } }
+  const st = a => { const s = [...a].sort((x, y) => x - y); return s.length ? { mean: +(s.reduce((x, y) => x + y) / s.length).toFixed(2), p95: +s[Math.min(s.length - 1, Math.floor(s.length * .95))].toFixed(2), worst: +s[s.length - 1].toFixed(2) } : null; }; const g = st(gpu), w = st(ms); return { ...(g || w), at: +where.toFixed(3), wall: w, cpu: st(cpu), scale: S.stats.scale, size: [S.rw, S.rh], tris: S.stats.tris, calls: S.stats.calls, timer: !!g }; };
+window.PROFILE = (n = 60) => { S.setScale(1); const ds = 14 / 60 / len[M]; return S.profile(n * 4, i => pose((i >> 2) / n + (i & 3) * ds)); };
+
+let moving = false; const keys = {}, resize = () => { S.resize(innerWidth, innerHeight); if (!moving) settle(12); }; addEventListener('resize', resize); addEventListener('keydown', e => { keys[e.code] = 1; if (/Key[WASDEQ]|Arrow/.test(e.code)) go(); }); addEventListener('keyup', e => { keys[e.code] = 0; });
+document.getElementById('c').addEventListener('pointermove', e => { if (e.buttons & 1) { C.rotation.y -= e.movementX * .0028; C.rotation.x = Math.max(-1.5, Math.min(1.5, C.rotation.x - e.movementY * .0028)); go(); } });
+let last = 0, still = 0; const tick = now => { if (!moving) return; const dt = Math.min(.05, (now - last) / 1000 || 1 / 60); last = now; const v = (keys.ShiftLeft ? 16 : 5) * dt, f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), u = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0); C.translateZ(-f * v); C.translateX(r * v); C.position.y += u * v; S.render(dt, now / 1000); say.textContent = `${S.stats.gpuMs} ms card, ${S.stats.cpuMs.toFixed(1)} ms page, ${(S.stats.tris / 1e6).toFixed(2)} M triangles, ${S.stats.calls} draws, x${S.stats.scale}   ${C.position.toArray().map(x => x.toFixed(1))}  ${(C.rotation.y / rad).toFixed(0)} ${(C.rotation.x / rad).toFixed(0)}`; requestAnimationFrame(tick); };
+const go = () => { if (!moving) { moving = true; S.auto = !Q.has('fixed'); last = performance.now(); requestAnimationFrame(tick); } };
+const cam = Q.get('cam')?.split(',').map(Number); if (cam) await CAM(...cam); else await SPAWN(); lap('first picture'); say.textContent = ''; window.READY = true;
+</script>

@@ -1,0 +1,52 @@
+/* Canopy: the pages over the picture. The picture does the work: thin light type, one warm accent, no boxes where none are needed. */
+:root { --ink: #eef1ea; --dim: rgba(238, 241, 234, .62); --warm: #f0a35e; --deep: #070b09; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep); color: var(--ink); font: 400 17px/1.45 Lato, Roboto, Cantarell, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+body.flying { cursor: none; }
+#view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+#osd { position: fixed; inset: 0; pointer-events: none; visibility: hidden; }
+#osd canvas { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+#osd canvas.horizon { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+
+.page { position: fixed; inset: 0; opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s; }
+.page.on { opacity: 1; visibility: visible; transition: opacity .45s ease; }
+.page.title.on { transition: opacity 1.4s ease .7s; }
+body.still .page { transition: none; }
+.mark { display: block; color: var(--ink); overflow: visible; }
+
+/* loading: the name, a line that fills, one word of what is going on */
+.load { display: grid; place-content: center; justify-items: center; background: radial-gradient(120% 90% at 50% 38%, #16211b 0%, #0a100d 55%, var(--deep) 100%); transition-duration: .9s; }
+.load .mark { width: min(46vw, 560px); opacity: .92; }
+.load .line { width: min(46vw, 560px); height: 2px; margin: 5.2vh 0 1.8vh; background: rgba(238, 241, 234, .13); overflow: hidden; }
+.load .line i { display: block; height: 100%; background: var(--warm); transform: scaleX(.004); transform-origin: left; transition: transform .35s ease-out; }
+.load p { margin: 0; min-height: 1.5em; color: var(--dim); font-size: 15px; letter-spacing: .02em; }
+.load.bad p { color: var(--warm); max-width: 60ch; text-align: center; }
+.load.bad .line { visibility: hidden; }
+
+/* title: low on the picture, over a shadow that keeps it readable in front of bright mist */
+.title { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 15vh; background: linear-gradient(to top, rgba(4, 8, 6, .72) 0%, rgba(4, 8, 6, .38) 26%, rgba(4, 8, 6, 0) 58%); }
+.title .mark { width: min(58vw, 860px); filter: drop-shadow(0 2px 18px rgba(0, 0, 0, .45)); }
+.title p { margin: 4.4vh 0 0; font-size: clamp(16px, 1.05vw, 21px); color: rgba(238, 241, 234, .86); text-shadow: 0 1px 8px rgba(0, 0, 0, .7); animation: breathe 3.6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .5; } }
+
+/* pause: one column at the left, the frozen picture beside it */
+.pause { background: linear-gradient(to right, rgba(5, 9, 7, .94) 0%, rgba(5, 9, 7, .84) 26%, rgba(5, 9, 7, .3) 50%, rgba(5, 9, 7, .12) 100%); transition-duration: .18s; }
+.panel { position: absolute; left: 6vw; top: 50%; transform: translateY(-50%); width: min(480px, 88vw); }
+.panel h2 { margin: 0 0 2.6vh; font-weight: 300; font-size: 40px; letter-spacing: .01em; }
+.panel ul { list-style: none; margin: 0 0 0 -18px; padding: 0; }
+.panel li { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 10px 0 18px; border-left: 2px solid transparent; color: var(--dim); cursor: pointer; }
+.panel li[hidden] { display: none; }
+.panel li.at { color: var(--ink); border-left-color: var(--warm); background: linear-gradient(to right, rgba(240, 163, 94, .13), rgba(240, 163, 94, 0)); }
+.panel li.plain { font-weight: 700; color: rgba(238, 241, 234, .82); }
+.panel li.plain.at { color: var(--ink); }
+.panel li em { display: flex; align-items: center; font-style: normal; color: var(--ink); }
+.panel output { width: 130px; text-align: center; font-variant-numeric: tabular-nums; }
+.panel button { all: unset; width: 30px; height: 36px; text-align: center; font-size: 24px; line-height: 32px; color: var(--dim); cursor: pointer; opacity: 0; }
+.panel li.at button { opacity: 1; }
+.panel button:hover { color: var(--warm); }
+.panel .note { min-height: 3em; margin: 2.4vh 0 0; color: var(--ink); font-size: 15px; }
+.panel .keys { margin: 2vh 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.9; }
+.panel .keys b { font-weight: 700; color: rgba(238, 241, 234, .85); margin: 0 5px 0 0; }
+.panel .keys b:not(:first-child) { margin-left: 16px; }
+.panel .keys br + b:not(:first-child) { margin-left: 0; }
+@media (max-height: 760px) { .panel li { height: 36px; } .panel h2 { font-size: 30px; margin-bottom: 1.4vh; } .panel button { height: 30px; line-height: 27px; } }

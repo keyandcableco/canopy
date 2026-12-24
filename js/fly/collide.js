@@ -1,4 +1,5 @@
-// Sky Sticks — js/collide.js: the solid things a craft can hit. Pure maths (no three.js), so tools/test-*.mjs run it in Node.
+// Canopy — js/fly/collide.js: the solid things a craft can hit. Pure maths (no three.js), so tools/test-*.mjs run it in Node. From Sky Sticks; what
+// changed here: a ray meets a capsule exactly (limbs are long and thin: the five balls of the original let height and cameras slip through), and it can pass leaves.
 // Metres, y up. A solid is one of:
 //   box     c (centre), h (half sizes), q (quaternion or null), its inverse worked out here
 //   sphere  c, r
@@ -139,8 +140,8 @@ export class Solids {
     n[0] = nx / l; n[1] = 1 / l; n[2] = nz / l; return n;
   }
 
-  // How far a ray goes before it hits something (max if nothing). For height over ground, the cameras and the baked shade.
-  ray(ox, oy, oz, dx, dy, dz, max, skipMovers) {
+  // How far a ray goes before it hits something (max if nothing). For height over ground, the cameras and the baked shade. hardOnly: leaves don't stop it
+  ray(ox, oy, oz, dx, dy, dz, max, skipMovers, hardOnly) {
     let best = max; const st = ++this.stamp;
     if (this.ground) {
       if (dy < -0.999) { const g = this.ground(ox, oz); if (oy >= g) best = Math.min(best, oy - g); }
@@ -156,10 +157,10 @@ export class Solids {
     let t = 0;
     while (t <= best) {
       const c = this.grid.get(key(i, j, k));
-      if (c) for (const s of c) if (s._st !== st && !s.off) { s._st = st; const h = raySolid(s, ox, oy, oz, dx, dy, dz, best); if (h < best) best = h; }
+      if (c) for (const s of c) if (s._st !== st && !s.off && !(hardOnly && s.mat === 'leaf')) { s._st = st; const h = raySolid(s, ox, oy, oz, dx, dy, dz, best); if (h < best) best = h; }
       if (ti < tj && ti < tk) { t = ti; ti += di; i += si; } else if (tj < tk) { t = tj; tj += dj; j += sj; } else { t = tk; tk += dk; k += sk; }
     }
-    for (const s of this.big) { const h = raySolid(s, ox, oy, oz, dx, dy, dz, best); if (h < best) best = h; }
+    for (const s of this.big) if (!(hardOnly && s.mat === 'leaf')) { const h = raySolid(s, ox, oy, oz, dx, dy, dz, best); if (h < best) best = h; }
     if (!skipMovers) for (const s of this.movers) if (!s.off) { const h = raySolid(s, ox, oy, oz, dx, dy, dz, best); if (h < best) best = h; }
     return best;
   }
@@ -196,8 +197,14 @@ function raySolid(s, ox, oy, oz, dx, dy, dz, max) {
     if (t1 < t0 || t1 < 0) return max; return t0 > 0 ? t0 : 0;
   }
   if (s.t === 1) return raySphere(s.c[0], s.c[1], s.c[2], s.r, ox, oy, oz, dx, dy, dz, max);
-  if (s.t === 2) {                                    // a capsule as five balls along it: close enough for shade and cameras
-    let b = max; for (let i = 0; i <= 4; i++) { const u = i / 4; b = Math.min(b, raySphere(s.a[0] + (s.b[0] - s.a[0]) * u, s.a[1] + (s.b[1] - s.a[1]) * u, s.a[2] + (s.b[2] - s.a[2]) * u, s.r, ox, oy, oz, dx, dy, dz, b)); } return b;
+  if (s.t === 2) {                                    // a capsule: the tube between its ends, then the two balls that close it
+    const a = s.a, b = s.b, bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], px = ox - a[0], py = oy - a[1], pz = oz - a[2], bb = bx * bx + by * by + bz * bz, bd = bx * dx + by * dy + bz * dz, bo = bx * px + by * py + bz * pz;
+    const A = bb - bd * bd; let y = bd > 0 ? -1 : bb + 1;          // straight along it: only the near end can be met
+    if (A > 1e-9 * bb) {
+      const B = bb * (px * dx + py * dy + pz * dz) - bo * bd, C = bb * (px * px + py * py + pz * pz - s.r * s.r) - bo * bo;
+      if (C <= 0 && bo >= 0 && bo <= bb) return 0; const h = B * B - A * C; if (h < 0) return max; const t = (-B - Math.sqrt(h)) / A; y = bo + t * bd; if (y > 0 && y < bb) { if (t > 0) return Math.min(t, max); y = bo; }
+    }
+    const e = y <= 0 ? a : b; return raySphere(e[0], e[1], e[2], s.r, ox, oy, oz, dx, dy, dz, max);
   }
   if (s.t === 3) {
     const px = ox - s.c[0], pz = oz - s.c[2], py = oy - s.c[1], a = dx * dx + dz * dz, b = px * dx + pz * dz, c = px * px + pz * pz - s.r * s.r;

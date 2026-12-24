@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>Canopy: the baked pieces</title>
+<!-- To judge what tools/bake.py made. Through tools/shoot.mjs: SHEET('canopy') every piece of a group, one row each, its LODs side by side at the same size (a second number: seen from below);
+     ROOF(lod, h) a canopy of branch ends seen from underneath against the sky (lod -1: by distance, as the game does); FLOOR() plants, rocks and logs together; ONE('canopy_a', dist, lod) one piece from dist metres. -->
+<style>body{margin:0;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}#t{position:fixed;left:8px;top:6px;font:13px sans-serif;color:#fff;text-shadow:0 0 3px #000;white-space:pre}</style><canvas id="c"></canvas><div id="t"></div>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+<script type="module">
+import * as T from 'three';
+import { SUN } from '../js/const.js';
+const R = new T.WebGLRenderer({ canvas: c, antialias: true }), S = new T.Scene(), C = new T.PerspectiveCamera(50, 1, .02, 400), O = new T.OrthographicCamera(-1, 1, 1, -1, -50, 50); R.setSize(innerWidth, innerHeight, false); R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1;
+const A = await (await fetch('../assets/assets.json')).json(), bin = await (await fetch('../assets/' + A.bin)).arrayBuffer(), tl = new T.TextureLoader(), sky = new T.Color(.62, .72, .80), sun = new T.Vector3(...SUN);
+const tex = async (f, srgb) => { const t = await tl.loadAsync('../assets/' + f); t.flipY = false; t.anisotropy = 8; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.wrapS = t.wrapT = T.ClampToEdgeWrapping; return t; };
+const mats = {}; await Promise.all(Object.entries(A.species).map(async ([n, s]) => { const [d, no, arh] = await Promise.all([tex(s.diff, true), tex(s.nor), tex(s.arh)]); mats[n] = new T.ShaderMaterial({ side: T.DoubleSide, alphaToCoverage: s.leaf, uniforms: { d: { value: d }, no: { value: no }, arh: { value: arh }, sun: { value: sun }, sz: { value: s.size[0] }, mode: { value: 0 } }, defines: s.leaf ? { LEAF: 1 } : {},
+  vertexShader: `attribute vec4 col; varying vec2 u; varying vec3 n, p; varying vec4 k; void main(){ u = uv; k = col; mat4 m = modelMatrix;
+    #ifdef USE_INSTANCING
+    m = m * instanceMatrix;
+    #endif
+    vec4 w = m * vec4(position, 1.); p = w.xyz; n = normalize(mat3(m) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform sampler2D d, no, arh; uniform vec3 sun; uniform float sz; uniform int mode; varying vec2 u; varying vec3 n, p; varying vec4 k;
+  void main(){ vec4 c = texture2D(d, u); vec3 r = texture2D(arh, u).rgb;
+    #ifdef LEAF
+    vec2 dx = dFdx(u) * sz, dy = dFdy(u) * sz; float l = max(0., .5 * log2(max(dot(dx, dx), dot(dy, dy)))); c.a *= 1. + l * .22; c.a = clamp((c.a - .5) / max(fwidth(c.a), .0001) + .5, 0., 1.); if (c.a < .02) discard;
+    #else
+    c.a = 1.;
+    #endif
+    vec3 N = normalize(n), q1 = dFdx(p), q2 = dFdy(p); vec2 s1 = dFdx(u), s2 = -dFdy(u) * 0. + dFdy(u); vec3 t = q1 * s2.y - q2 * s1.y, b = -(q2 * s1.x - q1 * s2.x) ; float dt = s1.x * s2.y - s2.x * s1.y; t *= sign(dt); b *= sign(dt); float z = inversesqrt(max(dot(t, t), dot(b, b)) + 1e-20);
+    vec3 m = texture2D(no, u).xyz * 2. - 1.; vec3 F = normalize(t * z * m.x + b * z * m.y + N * m.z); vec3 V = normalize(cameraPosition - p); if (!gl_FrontFacing) F = -F;
+    float ao = r.r * k.r, nl = dot(F, sun), tr = r.b; vec3 up = vec3(.50, .56, .60), dn = vec3(.16, .17, .11), am = mix(dn, up, F.y * .5 + .5) * ao; vec3 H = normalize(V + sun); float sp = pow(max(dot(F, H), 0.), mix(60., 6., r.g)) * mix(.5, .02, r.g);
+    vec3 o = c.rgb * (am + vec3(2.6, 2.4, 2.1) * max(nl, 0.) * mix(.35, 1., ao)) + sp * step(0., nl) * ao;
+    #ifdef LEAF
+    o += c.rgb * vec3(1.5, 1.35, .55) * tr * (vec3(2.2, 2., 1.7) * max(-nl, 0.) * mix(.35, 1., ao) + mix(dn, up, -F.y * .5 + .5) * ao * .8);
+    #endif
+    if (mode == 1) o = c.rgb; if (mode == 2) o = F * .5 + .5; if (mode == 3) o = vec3(r.b); if (mode == 4) o = vec3(ao); if (mode == 5) o = k.ggg;
+    gl_FragColor = vec4(o, c.a);
+    if (mode == 0) { gl_FragColor.rgb *= 1.35;
+    #include <tonemapping_fragment>
+    }
+    #include <colorspace_fragment>
+  }` }); }));
+const geo = {}, G = (n, i) => geo[n + i] ||= (() => { const l = A.meshes[n].lods[i], g = new T.BufferGeometry(), y = A.layout, [v, c] = l.v; g.setAttribute('position', new T.BufferAttribute(new Float32Array(bin, y.pos[0] + v * 12, c * 3), 3)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(bin, y.nor[0] + v * 4, c * 4), 4, true)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(bin, y.uv[0] + v * 8, c * 2), 2)); g.setAttribute('col', new T.BufferAttribute(new Uint8Array(bin, y.col[0] + v * 4, c * 4), 4, true)); g.setIndex(new T.BufferAttribute(new Uint32Array(bin, y.idx[0] + l.i[0] * 4, l.i[1]), 1)); return g; })();
+const mesh = (n, i) => { const m = A.meshes[n], l = m.lods[i], o = new T.Mesh(G(n, i), mats[l.species || m.species]); o.frustumCulled = false; return o; }, clear = () => { while (S.children.length) S.remove(S.children[0]); }, say = s => t.textContent = s, W = innerWidth, H = innerHeight; let cam = C;
+S.background = sky; const draw = () => R.render(S, cam), size = m => Math.max(...m.hi.map((h, i) => h - m.lo[i])), rnd = (s => () => (s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x6d2b79f5 | 0, ((s ^ s >>> 13) >>> 0) / 4294967296))(5);
+window.MODE = m => { for (const x of Object.values(mats)) x.uniforms.mode.value = m; draw(); };
+window.SHEET = (group, below = 0, only = null) => { clear(); cam = O; const N = Object.keys(A.meshes).filter(n => (A.meshes[n].group === group || n.startsWith(group)) && (!only || only.includes(n))), cols = Math.max(1, Math.round(Math.sqrt(N.length * (W / H) / 4))), rows = Math.ceil(N.length / cols), cw = W / cols / 4, ch = H / rows, px = Math.min(cw, ch); O.left = 0; O.right = W; O.top = H; O.bottom = 0; O.near = -2000; O.far = 2000; O.position.set(0, 0, 0); O.updateProjectionMatrix();
+  N.forEach((n, k) => { const m = A.meshes[n], c = m.lo.map((l, i) => (l + m.hi[i]) / 2), s = px * .94 / (Math.hypot(...m.hi.map((h, i) => h - m.lo[i])) * .82); m.lods.forEach((l, i) => { const o = mesh(n, i), g = new T.Group(); o.position.set(-c[0], -c[1], -c[2]); g.add(o); const q = new T.Group(); q.add(g); g.rotation.set(below ? -below : .32, .5, 0, 'XYZ'); q.scale.setScalar(s); q.position.set((k % cols * 4 + i + .5) * cw, H - (Math.floor(k / cols) + .5) * ch, 0); S.add(q); }); }); say(N.map((n, k) => n + ' ' + A.meshes[n].lods.map(l => l.tris).join('/')).reduce((a, x, k) => a + x + ((k + 1) % cols ? '   |   ' : '\n'), '')); draw(); };
+const inst = (list, camPos, lod) => { const by = {}; for (const [n, M] of list) { const p = new T.Vector3().setFromMatrixPosition(M), sc = M.getMaxScaleOnAxis(), L = A.meshes[n].lods, d = p.distanceTo(camPos) / sc; let i = 0; L.forEach((l, k) => { if (d >= l.dist) i = k; }); if (lod >= 0) i = Math.min(lod, L.length - 1); (by[n + ' ' + i] ||= []).push(M); } let tris = 0; for (const [k, v] of Object.entries(by)) { const [n, i] = k.split(' '), m = A.meshes[n], o = new T.InstancedMesh(G(n, +i), mats[m.lods[i].species || m.species], v.length); v.forEach((x, j) => o.setMatrixAt(j, x)); o.frustumCulled = false; S.add(o); tris += v.length * m.lods[i].tris; } return tris; };
+window.ROOF = (lod = -1, h = 9, n = 260, yaw = 0, pitch = 50) => { clear(); cam = C; let s = 9; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, N = Object.keys(A.meshes).filter(n => A.meshes[n].group === 'canopy'), L = []; for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 34, e = new T.Euler((r() - .5) * 1.1, r() * 6.28, (r() - .5) * 1.1, 'YXZ'); L.push([N[Math.floor(r() * N.length)], new T.Matrix4().compose(new T.Vector3(Math.cos(a) * d, h + r() * 5 + d * .12 * r(), Math.sin(a) * d), new T.Quaternion().setFromEuler(e), new T.Vector3().setScalar(.9 + r() * .5))]); }
+  C.fov = 78; C.aspect = W / H; C.position.set(0, 1.7, 0); C.rotation.set(pitch * Math.PI / 180, yaw * Math.PI / 180, 0, 'YXZ'); C.updateProjectionMatrix(); const q = inst(L, C.position, lod); say(`roof lod ${lod}, ${q} triangles`); draw(); };
+window.FLOOR = (lod = -1, seed = 9) => { clear(); cam = C; let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, L = [], put = (g, n, rad, sc) => { const N = Object.keys(A.meshes).filter(k => A.meshes[k].group === g); for (let i = 0; i < n; i++) { const a = r() * 6.283, d = 1 + Math.sqrt(r()) * rad; L.push([N[Math.floor(r() * N.length)], new T.Matrix4().compose(new T.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d), new T.Quaternion().setFromEuler(new T.Euler(0, r() * 6.28, 0)), new T.Vector3().setScalar(sc * (.8 + r() * .5)))]); } };
+  put('fern', 90, 16, 1); put('broad', 120, 16, 1); put('small', 160, 12, 1); put('shrub', 40, 16, 1); put('epi', 60, 9, 1); put('rock', 9, 14, .6); put('log', 4, 12, 1); put('stick', 30, 10, 1);
+  const g = new T.Mesh(new T.PlaneGeometry(80, 80, 1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: new T.Color(.035, .028, .018) })); S.add(g); C.fov = 70; C.aspect = W / H; C.position.set(0, 1.1, 0); C.rotation.set(-.2, .4, 0, 'YXZ'); C.updateProjectionMatrix(); const q = inst(L, C.position, lod); say(`floor lod ${lod}, ${q} triangles`); draw(); };
+window.ONE = (n, dist = 1, lod = 0, yaw = 30, pitch = -10, up = null) => { clear(); cam = C; const m = A.meshes[n], c = new T.Vector3(...m.lo.map((l, i) => (l + m.hi[i]) / 2)); if (up !== null) c.y = up; S.add(mesh(n, lod)); C.fov = 78; C.aspect = W / H; const y = yaw * Math.PI / 180, p = pitch * Math.PI / 180, r = size(m) / 2; C.position.copy(c).add(new T.Vector3(Math.sin(y) * Math.cos(p), -Math.sin(p), Math.cos(y) * Math.cos(p)).multiplyScalar(dist + r)); C.lookAt(c); C.updateProjectionMatrix(); say(`${n} lod ${lod} from ${dist} m, ${m.lods[lod].tris} triangles`); draw(); };
+SHEET(new URLSearchParams(location.search).get('g') || 'canopy'); window.READY = true;
+</script>
