@@ -3,13 +3,13 @@
 //
 //   const F = new Fight(jungle, flight, { rival: 'veteran', damage: 'parts', goal: 5 }); F.on = e => ...;      flight: yours (js/fly/flight.js)
 //   F.autolock (o.lock): off, and your guns shoot straight where the camera looks and your missiles fly straight on, whenever you like. The rival always locks on
-//   each frame: flight.step(d); F.step(d, { guns: held, missile: pressed, auto: fires by itself, tilt: degrees });      F.threaded / F.crashed / F.returned from flight.on
+//   each frame: flight.step(d); F.step(d, { guns: held, missile: pressed, auto: fires by itself, rockets: missiles too with auto-lock off, tilt: degrees });      F.threaded / F.crashed / F.returned from flight.on
 import { PLAY } from '../const.js';
 import { Flight } from '../fly/flight.js';
 import { Solids, qrot, qirot } from '../fly/collide.js';
 import { Ace } from './ace.js';
 import { RIVAL } from './rival-spec.js';
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v, R2D = 180 / Math.PI, D2R = 1 / R2D, dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), A = [0, 0, 0], B = [0, 0, 0], N = [0, 0, 0], NEAR = [];
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, R2D = 180 / Math.PI, D2R = 1 / R2D, dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), A = [0, 0, 0], B = [0, 0, 0], N = [0, 0, 0], U = [0, 0, 0], NEAR = [];
 
 // everything that sets how a fight feels. Metres, seconds, degrees; hull is out of 100
 export const RULES = {
@@ -76,7 +76,7 @@ export class Fight {
     const s = this.brain.step(d); f.st.roll = s.roll; f.st.pitch = s.pitch; f.st.yaw = s.yaw; f.st.thr = s.thr; f.step(d); this.brain.guns = !!s.guns; this.brain.missile = !!s.missile;
     for (const x of this.all) { if (x.flying) { x.guard = Math.max(0, x.guard - d); x.mark(); } }
     if ((this.seeT -= d) <= 0) { this.seeT = 0.1; const c = this.clear(me.p, foe.p); me.sees = c; foe.sees = c; me.exit = this.exit(me); }
-    this.sight(me, hands.tilt || 0, d); this.sight(foe, 0, d); this.shoot(me, d, hands.guns || hands.auto && me.track, hands.missile || hands.auto && me.locked && me.lockT > 0.5); this.shoot(foe, d, this.brain.guns, this.brain.missile && this.t - this.gapT > this.rival.gap);
+    this.sight(me, hands.tilt || 0, d); this.sight(foe, 0, d); this.shoot(me, d, hands.guns || hands.auto && me.track, hands.missile || hands.auto && me.locked && me.lockT > 0.5 || hands.rockets && !this.autolock && me.track && me.dist < 25 && !(this.t - me.sentT < 3)); this.shoot(foe, d, this.brain.guns, this.brain.missile && this.t - this.gapT > this.rival.gap);
     this.flyRounds(d); this.flyMissiles(d);
   }
 
@@ -109,9 +109,9 @@ export class Fight {
 
   flyRounds(d) {
     const L = this.rounds, G = RULES.gun; for (let i = L.length - 1; i >= 0; i--) {
-      const b = L[i], v = b.v, sp = Math.hypot(v[0], v[1], v[2]), len = sp * d, u = [v[0] / sp, v[1] / sp, v[2] / sp], wall = this.S.ray(b.p[0], b.p[1], b.p[2], u[0], u[1], u[2], len, true, true), go = Math.min(len, wall), o = b.by.other; b.age += d; let gone = b.age > G.life;
+      const b = L[i], v = b.v, sp = Math.hypot(v[0], v[1], v[2]), len = sp * d, u = U; u[0] = v[0] / sp; u[1] = v[1] / sp; u[2] = v[2] / sp; const wall = this.S.ray(b.p[0], b.p[1], b.p[2], u[0], u[1], u[2], len, true, true), go = Math.min(len, wall), o = b.by.other; b.age += d; let gone = b.age > G.life;
       if (!o.out && o.flight.state !== 'hang') { let k = 0; for (let j = 0; j < 3; j++) k += (o.p[j] - b.p[j]) * u[j]; k = clamp(k, 0, go); const x = b.p[0] + u[0] * k - o.p[0], y = b.p[1] + u[1] * k - o.p[1], z = b.p[2] + u[2] * k - o.p[2], r = o.r + (b.by.me ? 0.1 : 0.04); if (x * x + y * y + z * z < r * r) { b.by.hits++; this.hurt(o, G.hurt * (b.by.me ? 1 : this.rival.hurt), [o.p[0] + x, o.p[1] + y, o.p[2] + z], b.by, 'gun'); gone = true; } }
-      for (let j = 0; j < 3; j++) b.p[j] += u[j] * go; if (!gone && wall < len) { gone = true; this.say({ is: 'strike', p: [...b.p], d: u, who: b.by }); } if (gone) { L.splice(i, 1); this.spare.push(b); }
+      for (let j = 0; j < 3; j++) b.p[j] += u[j] * go; if (!gone && wall < len) { gone = true; this.say({ is: 'strike', p: [...b.p], d: [...u], who: b.by }); } if (gone) { L.splice(i, 1); this.spare.push(b); }
     }
   }
 
@@ -144,7 +144,7 @@ export class Fight {
     for (let i = 0; i < 3; i++) q.w[i] += (this.rnd() - 0.5) * (how === 'gun' ? 2.2 : 14); if (how === 'missile') { const l = Math.hypot(A[0], A[1], A[2]) || 1; for (let i = 0; i < 3; i++) q.v[i] -= A[i] / l * 3.5; }
     this.say({ is: 'hurt', who: f, by, p: [...at], n, part, how }); const lost = this.damage === 'parts' && f.parts.prop.some(v => v <= 0); if (f.hull <= 0 || lost) this.down(f, by, lost && f.hull > 0 ? 'prop' : how);
   }
-  down(f, by, how) { if (f.out || !this.live) return; f.out = true; f.hull = 0; by.score++; if (how !== 'crash') f.flight.crash('shot', 0, how === 'prop'); this.say({ is: 'down', who: f, by, how }); if (by.score >= this.goal) { this.state = 'over'; this.winner = by; this.overT = 0; this.rate = 0.3; this.say({ is: 'over', who: by }); } }
+  down(f, by, how) { if (f.out || !this.live) return; f.out = true; f.hull = 0; by.score++; if (how !== 'crash') f.flight.crash('shot', 0, how === 'prop'); this.say({ is: 'down', who: f, by, how }); if (by.score >= this.goal) { f.flight.stay = true; this.state = 'over'; this.winner = by; this.overT = 0; this.rate = 0.3; this.say({ is: 'over', who: by }); } }
 
   // ---- what the two flights tell
   threaded(f, w) {

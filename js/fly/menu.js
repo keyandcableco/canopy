@@ -28,7 +28,7 @@ export class Menu {
     this.ways.forEach((li, i) => { li.addEventListener('mousemove', () => this._way(i)); li.addEventListener('click', e => { this._way(i); const b = e.target.closest('button'); if (b) this._rival(b === li.querySelector('button') ? -1 : 1); else setTimeout(() => this.pick(), 60); }); });
     this.over = root.appendChild(el('div', 'page pause over', `<div class="panel"><h2></h2><div class="score"><b></b><i>:</i><b></b></div><p class="story"></p><ul><li data-id="again" class="plain"><span>Fight again</span></li><li data-id="rival"><span>Rival</span>${VALUE}</li><li data-id="free" class="plain"><span>Free flight</span></li></ul><p class="note"></p></div>`)); this.ends = [...this.over.querySelectorAll('li')]; this.end = 0;
     this.ends.forEach((li, i) => { li.addEventListener('mousemove', () => this._end(i)); li.addEventListener('click', e => { this._end(i); const b = e.target.closest('button'); if (b) this._rival(b === li.querySelector('button') ? -1 : 1); else this.pick(); }); });
-    this.pause = root.appendChild(el('div', 'page pause', '<div class="panel"><h2>Paused</h2><ul></ul><p class="note"></p><p class="keys"><span class="arms"><b>Space</b> fires <b>E</b> sends a missile <b>L</b> auto-lock<br>On a pad, the right trigger fires and the left one sends a missile<br></span><b>W A S D</b> left hand <b>&#8592; &#8593; &#8595; &#8594;</b> right hand<br><b>M</b> flight mode <b>V</b> camera <b>H</b> display <b>R</b> start again</p></div>')); const ul = this.pause.querySelector('ul'); this.note = this.pause.querySelector('.note'); this.arms = this.pause.querySelector('.arms');
+    this.pause = root.appendChild(el('div', 'page pause', '<div class="panel"><h2>Paused</h2><ul></ul><p class="note"></p><p class="keys"><span class="arms"><b>Space</b> fires <b>E</b> sends a missile <b>L</b> auto-lock<br>On a pad, the right trigger fires and the left one sends a missile<br></span><b>W A S D</b> left hand <b>&#8592; &#8593; &#8595; &#8594;</b> right hand<br><b>M</b> flight mode <b>V</b> camera <b>H</b> display<span class="alone"> <b>R</b> start again</span></p></div>')); const ul = this.pause.querySelector('ul'); this.note = this.pause.querySelector('.note'); this.arms = this.pause.querySelector('.arms'); this.alone = this.pause.querySelector('.alone');
     this.rows.forEach((r, i) => {
       const li = r.li = ul.appendChild(el('li', r.value ? '' : 'plain', `<span>${r.label}</span>${r.value ? VALUE : ''}`)); r.out = li.querySelector('output'); r.group = GROUPS.findIndex(l => l.includes(r.id));
       li.addEventListener('mousemove', () => this.go(i)); li.addEventListener('click', e => { const b = e.target.closest('button'); this.go(i); if (!r.value) on.pick(r.id); else this.turn(b && b === li.querySelector('button') ? -1 : 1); });
@@ -40,10 +40,11 @@ export class Menu {
   _rival(d) { if (!this.rival) return; if (d) this.rival.turn(d); const n = this.rival.value(); this.ways[0].querySelector('output').textContent = `${n}, first to ${this.goal ? this.goal.value() : 5}`; this.ends[1].querySelector('output').textContent = n; if (this.page === 'over') this._end(this.end); }
   // the page after a fight (js/fight/fight.js Fight)
   result(F) { const o = this.over, b = o.querySelectorAll('.score b'); o.querySelector('h2').textContent = F.winner.me ? 'You won' : 'You lost'; b[0].textContent = F.me.score; b[1].textContent = F.foe.score; o.querySelector('.story').textContent = story(F); this.since = performance.now(); this.show('over'); this._end(0); }
+  get settled() { return performance.now() - this.since > SETTLE; }
   progress(k, what) { this.bar.style.transform = `scaleX(${Math.max(0.004, k).toFixed(3)})`; if (what) this.step.textContent = what; }
   fail(s) { this.load.classList.add('bad'); this.step.textContent = s; }
   show(page) { this.page = page; for (const p of ['load', 'title', 'pause', 'over']) this[p].classList.toggle('on', p === page); this.open = page === 'pause'; if (this.open) { this.at = 0; this.refresh(); } if (page === 'title') { this._way(this.way); this._rival(0); } if (page === 'over') this._rival(0); document.body.classList.toggle('flying', !page); }
-  refresh() { let last = -1; for (const r of this.rows) { r.li.hidden = !!r.when && !r.when(); if (r.li.hidden) continue; r.li.classList.toggle('gap', last >= 0 && r.group !== last); last = r.group; if (r.value) r.out.textContent = r.value(); } this.arms.hidden = !this.rival || !this.rival.when(); this.go(this.at, true); }
+  refresh() { let last = -1; for (const r of this.rows) { r.li.hidden = !!r.when && !r.when(); if (r.li.hidden) continue; r.li.classList.toggle('gap', last >= 0 && r.group !== last); last = r.group; if (r.value) r.out.textContent = r.value(); } this.arms.hidden = !this.rival || !this.rival.when(); this.alone.hidden = !this.arms.hidden; this.go(this.at, true); }
   go(i, force) { if (i === this.at && !force) return; this.at = i; this.rows.forEach((r, k) => r.li.classList.toggle('at', k === i)); const r = this.rows[i]; this.note.textContent = r.note ? r.note() : ''; r.li.scrollIntoView({ block: 'nearest' }); }
   // up 1, right 2, down 3, left 4 (js/fly/input.js)
   nav(dir) {
@@ -55,7 +56,7 @@ export class Menu {
   turn(d) { const r = this.rows[this.at]; if (r.turn) { r.turn(d); this.refresh(); } }
   pick() {
     if (this.page === 'title') return this.on.play(this.ways[this.way].dataset.id);
-    if (this.page === 'over') { if (performance.now() - this.since < SETTLE) return; const id = this.ends[this.end].dataset.id; return id === 'rival' ? this._rival(1) : this.on.pick(id); }
+    if (this.page === 'over') { if (!this.settled) return; const id = this.ends[this.end].dataset.id; return id === 'rival' ? this._rival(1) : this.on.pick(id); }
     const r = this.rows[this.at]; if (r.value) this.turn(1); else this.on.pick(r.id);
   }
 }

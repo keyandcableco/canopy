@@ -58,6 +58,8 @@ export const Input = {
   get order() { for (const g of this._pads) { const s = this._of(g); if (s.radio && s.prof.order) return s.prof.order; } return null; },
   set order(o) { for (const g of this._pads) { const s = this._of(g); if (s.radio && s.prof.order) { save('order:' + vidpid(g), o); s.prof = radioProfile(o); s.ready = false; } } },
 
+  // does this radio have a switch or button for it
+  has(key, act) { for (const p of this._pads) if ('pad' + p.index === key) { const s = this._of(p).prof; return !s || !!s.sw[act]; } return true; },
   // Call once a frame per device in play
   read(key, dt) {
     if (key === 'keys') return this._keys(KB, dt); let g = null; for (const p of this._pads) if ('pad' + p.index === key) g = p; if (!g) { const o = GONE; o.live = false; return o; }

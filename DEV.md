@@ -76,6 +76,9 @@ Budget: under 45 MB on disk, under 1.2 GB on the card. The last LOD of every lea
 await stage.load(url => ..., onProgress)     // assets.json and the files. stage.meshes = assets.meshes afterwards
 await stage.setWorld(jungle, onProgress)     // what growJungle gave
 stage.scene                                  // three Scene in linear light; the fly part adds the quad and small effects here, with stage.material({...}) for things that must sit in the same light, shadow and mist
+stage.flashes, stage.sparks, stage.fence     // short-lived lights, sparks and smoke, the edge of the area (js/render/flash.js, sparks.js, fence.js). js/fight/fx.js clears and fills them every picture; empty they cost nothing
+stage.shock                                  // [x, y, z, metres the front has got]: a burst pushing the leaves, 0 for none
+stage.mover.now                              // Matrix4 of the one guest that flies by itself (the rival): materials made with moves: true get its true motion blur
 stage.camera                                 // PerspectiveCamera; fov is the real vertical one. The lens (barrel) is part of the picture stage makes
 stage.lens({ fpv: 0..1, blur: 0..1, noise: 0..1, static: 0..1 })      // the FPV camera's look; static = video breaking up (a crash)
 stage.render(dt, t)                          // one frame, HUD not included

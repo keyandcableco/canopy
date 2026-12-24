@@ -32,7 +32,8 @@ function breeze(x, y, z, t, o) { const k = 0.12 + Math.min(0.3, y * 0.012); o[0]
 
 export class Flight {
   constructor(jungle, o = {}) {
-    this.spec = o.spec || CRAFT.spec; this.haven = null; this.lock = false; this.left = 99; this.high = false; this.fall = TUMBLE;
+    this.spec = o.spec || CRAFT.spec; this.haven = null; this.lock = false; this.stay = false;      // haven: where a fight puts you back; lock: hangs until it says go; stay: lost the fight, so no coming back
+    this.left = 99; this.high = false; this.fall = TUMBLE;
     this.J = jungle; this.flight = o.flight || 'easy'; this.blades = o.blades || 3; this.sprung = !!o.sprung; this.radio = !!o.radio; this.on = {}; this.st = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 };
     this.top = jungle.top || (jungle.sky ? jungle.sky.o[1] + jungle.sky.step * jungle.sky.n[1] + 4 : 45);      // the video goes above the treetops too
     this.quad = new Quad(fitted(this.spec, this.blades), { solids: jungle.solids, gravity: 9.81, wind: breeze }); this.quad.endless = false; this.pilot = new Pilot(this.quad); this.revs = this.quad.d.fullW / derive(this.spec).fullW;
@@ -57,7 +58,7 @@ export class Flight {
   start() { const s = this.home; this.t = this.time = 0; this.found = this.streak = this.best = 0; this.lastWin = -1; this.lastWinT = -9; for (const w of this.windows) w.found = false; for (const s of this.spots) s.t = -1; this.quad.soc = 1; this.quad.vb = this.quad.voc(); this.float(s.p, s.yaw); }
   // in the air, held still by nobody in particular until the pilot is ready: with a real throttle, until the stick is at the hover
   float(p, yaw) {
-    const q = this.quad; this.state = 'hang'; this.why = ''; this.stateT = 0; this.signal = 0; this.acc = 0; this.hang = this.hang || { p: [0, 0, 0], yaw: 0, need: -1, e: 0, tol: 0 }; const h = this.hang; for (let i = 0; i < 3; i++) h.p[i] = p[i]; h.yaw = yaw; h.need = -1; h.e = 0;
+    const q = this.quad; this.stay = false; this.state = 'hang'; this.why = ''; this.stateT = 0; this.signal = 0; this.acc = 0; this.hang = this.hang || { p: [0, 0, 0], yaw: 0, need: -1, e: 0, tol: 0 }; const h = this.hang; for (let i = 0; i < 3; i++) h.p[i] = p[i]; h.yaw = yaw; h.need = -1; h.e = 0;
     this.down = this.jam = this.safeT = this.calm = 0; this.bump = 9; q.armed = true; q.crashed = false; this.pilot.reset(); this.pilot.landed = false; this._pin(); for (let i = 0; i < 3; i++) this._last[i] = this._jam[i] = q.p[i];
   }
   _pin() { const q = this.quad, h = this.hang, t = this.stateT, k = 0.015 * Math.min(1, t); q.place(h.p[0], h.p[1] + Math.sin(t * 2.1) * k, h.p[2], h.yaw); q.mw.fill(q.d.hoverW); this._save(); this._mix(1); }
@@ -72,12 +73,12 @@ export class Flight {
       const h = this.hang; this._pin(); h.need = this.manualThr && !this.sprung ? this.hoverStick() : this.radio ? 0.5 : -1; const was = h.e, e = h.e = h.need < 0 ? 0 : s.thr - h.need;
       h.tol = Math.min(0.09, h.need * 0.15); if (!this.lock && this.stateT > 0.6 && (Math.abs(e) < h.tol || h.need < 0 || was * e < 0)) { this.state = 'fly'; this.stateT = 0; f.reset(); f.landed = false; } else return;      // yours as the stick reaches the hover or passes it
     }
-    if (this.state === 'lost') { if (this.stateT > LOST) this.back(); return; }
+    if (this.state === 'lost') { if (this.stateT > LOST && !this.stay) this.back(); return; }
     if (this.state === 'fly') this.time += dt;
     this.acc += dt; let n = Math.floor(this.acc / H); this.acc -= n * H; for (; n > 0; n--) { if (n === 1) this._save(); f.step(H, s); q.step(H, f.out); } this._mix(clamp(this.acc / H, 0, 1));
     if (q.soc < 0.3) q.soc = 0.3;            // the pack runs down as a real one does, but never out: nothing here makes you land
     if (q.bad || !Number.isFinite(q.p[0] + q.p[1] + q.p[2] + q.q[0] + q.q[3] + q.v[0] + q.v[1] + q.v[2] + q.w[0] + q.w[1] + q.w[2] + q.mw[0] + q.mw[1] + q.mw[2] + q.mw[3] + q.vb)) { this._heal(); return; }
-    this._bumps(dt); if (this.state === 'tumble') { if (this.stateT > this.fall) this.back(); return; }
+    this._bumps(dt); if (this.state === 'tumble') { if (this.stateT > this.fall && !this.stay) this.back(); return; }
     this._windows(); this._trouble(dt); for (let i = 0; i < 3; i++) this._last[i] = q.p[i];
   }
   // the sums went wrong (never seen in flight): put it back in the air, whole
