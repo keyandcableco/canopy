@@ -68,7 +68,7 @@ export class Quad {
     this.soc = 1; this.vb = spec.batt.cells * 4.1; this.amps = 0; this.endless = true;
     this.t = 0; this.armed = false; this.crashed = false; this.hits = []; this.contact = 0; this.sinceHit = 9; this.leaf = 0; this.knock = 0; this.knockAt = [0, 0, 0];
     this.wash = 0; this._n = [0, 0, 0, 0]; this._near = []; this._nearT = -1; this.agl = 0; this.air = [0, 0, 0]; this.acc = [0, 0, 0];
-    this.gust = [0, 0, 0]; this._seed = 12345;
+    this.gust = [0, 0, 0]; this._seed = 12345; this.wear = [1, 1, 1, 1]; this.cells = 1;      // damage: what is left of each prop's push, and of the battery's volts (js/fight/fight.js)
     this.balls = hitBalls(spec); this.R = Math.max(...this.balls.map(b => Math.hypot(b[0], b[1], b[2]) + b[3]));
     this.restH = Math.max(...this.balls.map(b => b[3] - b[1]));      // how high its middle sits when parked
   }
@@ -85,7 +85,7 @@ export class Quad {
 
   voc() {                                                     // open-circuit volts: a LiPo's knee at both ends, by charge left
     const s = this.soc, T = OCV; let i = 1; while (i < T.length - 1 && T[i][0] < s) i++; const a = T[i - 1], b = T[i];
-    return (a[1] + (b[1] - a[1]) * clamp((s - a[0]) / (b[0] - a[0]), 0, 1)) * this.spec.batt.cells;
+    return (a[1] + (b[1] - a[1]) * clamp((s - a[0]) / (b[0] - a[0]), 0, 1)) * this.spec.batt.cells * this.cells;
   }
 
   chargeAt(v) { const T = OCV; let i = 1; while (i < T.length - 1 && T[i][1] < v) i++; const a = T[i - 1], b = T[i]; return clamp(a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]), 0, 1); }      // the charge at which a cell rests at v volts
@@ -132,6 +132,7 @@ export class Quad {
       T *= 1 - ring * 0.2 + ring * shake * (s.shake === undefined ? 0.14 : s.shake); washSum += ring;
       // near the floor (Cheeseman-Bennett, capped), fading when tilted
       const h = Math.max(this.agl, D * 0.3); if (h < D * 3 && upY > 0.3) { const k = D / (8 * Math.max(h, D / 4)); T *= Math.min(1.35, 1 / (1 - Math.min(0.5, k * k * 1.7))); }
+      if (this.wear[i] < 1) T *= this.wear[i] * (1 + shake * (1 - this.wear[i]) * 0.6);      // a chipped blade: less push, and it shakes
       this.thrust[i] = T;
       // rotor drag: the air this prop moves has to be brought up to the craft's speed sideways. lin: 1/s at the hover, for the whole craft
       const kh = s.prop.lin * m / 4 * om / d.hoverW, hx = -kh * vx, hz = -kh * vz, hy = armH + (s.prop.lift || 0);

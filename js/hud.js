@@ -39,7 +39,8 @@ export class Hud {
   toggle() { this.on = !this.on; if (this.on) this.horizon = NaN; else { for (const id in this.f) if (id !== 'say' && id !== 'sub' && id !== 'warn') this.put(id, ''); this.hg.clearRect(0, 0, this.h.width, this.h.height); } for (const id in this.key) this.key[id] = NaN; return this.on; }
 
   // f: js/fly/flight.js Flight. gate: what a radio still has to do before it flies ('ready', 'wake', 'low'). fpv: whether the horizon belongs in this picture
-  update(dt, f, gate, fpv) {
+  // fight: js/fight/fight.js Fight, or null
+  update(dt, f, gate, fpv, fight = null) {
     if (this.note > 0 && (this.note -= dt) <= 0) this.hush(); const q = f.quad, h = f.hang, hold = f.state === 'hang' && h.need >= 0 && f.stateT > 0.4 ? (h.e < -h.tol ? 1 : h.e > h.tol ? 2 : 0) : 0;
     const warn = gate === 'wake' ? 1 : gate === 'low' ? 2 : f.state === 'lost' ? 3 : f.signal > 0.02 ? 4 : hold ? 4 + hold : 0; if (this.num('warn', warn)) this.put('warn', ['', 'THROTTLE UP PAST THE MIDDLE', 'THROTTLE ALL THE WAY DOWN', 'NO SIGNAL', 'SIGNAL LOW   TURN BACK', 'u THROTTLE UP TO THE HOVER', 'd THROTTLE DOWN TO THE HOVER'][warn]);
     if (!this.on) return; const lost = f.state === 'lost', v = q.v, P = f.pose.p;

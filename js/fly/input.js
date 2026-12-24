@@ -6,18 +6,18 @@
 // A radio sends channels, not sticks: its own Mode setting has already decided which stick is which, so the sim maps channels
 // (AETR, TAER or RETA, chosen in the pause menu). A gamepad sends sticks, so there the Mode decides. Mode 3 (Greg's): left stick = pitch and roll, right stick = throttle and yaw.
 //
-// Actions: go (pick), back (menu, pause), reset (start again), view (next camera), mode (next flight mode), hide (the display)
+// fire, missile: the two triggers of a fight. Actions: go (pick), back (menu, pause), reset (start again), view (next camera), mode (next flight mode), hide (the display)
 import { load, save } from './store.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 // which function each stick axis carries: [left x, left y, right x, right y]
 export const STICKS = { 1: ['yaw', 'pitch', 'roll', 'thr'], 2: ['yaw', 'thr', 'roll', 'pitch'], 3: ['roll', 'pitch', 'yaw', 'thr'], 4: ['roll', 'thr', 'yaw', 'pitch'] };
-export const FNS = ['roll', 'pitch', 'yaw', 'thr'], ACTIONS = ['go', 'back', 'reset', 'view', 'mode', 'arm'];
+export const FNS = ['roll', 'pitch', 'yaw', 'thr'], ACTIONS = ['go', 'back', 'reset', 'view', 'mode', 'arm', 'fire', 'missile'];
 
 // The 8BitDo SN30 Pro in its own (D-input) mode on Linux: standard button -> its own button, or ['hat', axis from the end, sign]
 const SN30 = { 0: 1, 1: 0, 2: 4, 3: 3, 4: 6, 5: 7, 6: 8, 7: 9, 8: 10, 9: 11, 10: 13, 11: 14, 12: ['hat', -1, -1], 13: ['hat', -1, 1], 14: ['hat', -2, -1], 15: ['hat', -2, 1], 16: 2 };
 const LAYOUTS = { '2dc8:6101': SN30, '2dc8:6001': SN30 };
-const PADBTN = { go: [0], cancel: [1], back: [9], reset: [3], view: [2], mode: [8], left: [14], right: [15], up: [12], down: [13] };
+const PADBTN = { fire: [7, 5], missile: [6, 4], go: [0], cancel: [1], back: [9], reset: [3], view: [2], mode: [8], left: [14], right: [15], up: [12], down: [13] };
 
 export const vidpid = g => { const m = String(g.id).match(/Vendor:\s*([0-9a-f]{4})\s+Product:\s*([0-9a-f]{4})/i) || String(g.id).match(/^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/i); return m ? (m[1].padStart(4, '0') + ':' + m[2].padStart(4, '0')).toLowerCase() : ''; };
 const isDJI = g => ['2ca3:1020', '2ca3:1021'].includes(vidpid(g));
@@ -32,7 +32,7 @@ if (typeof addEventListener === 'function') {
   });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 }
-const KEYHIT = { go: ['Enter', 'Space'], back: ['Escape'], reset: ['KeyR'], view: ['KeyV'], mode: ['KeyM'], hide: ['KeyH'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'] };
+const KEYHIT = { fire: ['Space'], missile: ['KeyE', 'KeyF', 'ShiftRight'], go: ['Enter', 'Space'], back: ['Escape'], reset: ['KeyR'], view: ['KeyV'], mode: ['KeyM'], hide: ['KeyH'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'] };
 const kb = { roll: 0, pitch: 0, yaw: 0, thr: 0 }, FLY = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 // ---------- radios ----------
@@ -42,7 +42,7 @@ export const ORDERS = { AETR: ['roll', 'pitch', 'thr', 'yaw'], TAER: ['thr', 'ro
 const radioProfile = order => { const axes = {}; ORDERS[order].forEach((f, i) => { axes[f] = { i, lo: -1, mid: 0, hi: 1 }; }); return { axes, sw: {}, order }; };
 // DJI FPV Remote Controller 2 ("DJI C5"): Chrome knows it and hands it over as a standard gamepad, up = -1. The C2 switch is axis 6: up +1, middle 0, down -1; it picks the camera.
 // C1 (button 8) starts again. serve.py makes its sticks reach the full range
-const djiProfile = g => { const a = (i, s = 1) => ({ i, lo: -s, mid: 0, hi: s }); return g.mapping === 'standard' ? { axes: { yaw: a(0), thr: a(1, -1), roll: a(2), pitch: a(3, -1) }, sw: { view: { a: 6, at: [1, 0, -1], pos: ['chase', 'fpv', 'fpv'] }, reset: { b: 8 } }, order: null } : { ...radioProfile('AETR'), order: null }; };
+const djiProfile = g => { const a = (i, s = 1) => ({ i, lo: -s, mid: 0, hi: s }); return g.mapping === 'standard' ? { axes: { yaw: a(0), thr: a(1, -1), roll: a(2), pitch: a(3, -1) }, sw: { view: { a: 6, at: [1, 0, -1], pos: ['chase', 'fpv', 'fpv'] }, reset: { b: 8 }, missile: { b: 8 } }, order: null } : { ...radioProfile('AETR'), order: null }; };
 const profileFor = g => isDJI(g) ? djiProfile(g) : radioProfile(load('order:' + vidpid(g)) || 'AETR');
 
 export const Input = {

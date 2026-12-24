@@ -19,7 +19,7 @@ export const FLIGHTS = [
 ];
 export const HARD = 5;            // m/s straight into something solid that brings it down
 export const EDGE = 12;           // metres past PLAY where the video is gone
-export const TUMBLE = 0.5, LOST = 0.45;      // seconds falling after a hard hit, seconds without a picture after water or the edge
+export const TUMBLE = 0.5, SHOT = 1.6, LOST = 0.45;      // seconds falling after a hard hit, and shot down; seconds without a picture after water or the edge
 const SPOTS = 8;                  // safe places kept, half a second apart
 
 // the stick that gives g times the thrust of a hover (from Sky Sticks' trick.js)
@@ -32,9 +32,10 @@ function breeze(x, y, z, t, o) { const k = 0.12 + Math.min(0.3, y * 0.012); o[0]
 
 export class Flight {
   constructor(jungle, o = {}) {
+    this.spec = o.spec || CRAFT.spec; this.haven = null; this.lock = false; this.left = 99; this.high = false; this.fall = TUMBLE;
     this.J = jungle; this.flight = o.flight || 'easy'; this.blades = o.blades || 3; this.sprung = !!o.sprung; this.radio = !!o.radio; this.on = {}; this.st = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 };
     this.top = jungle.top || (jungle.sky ? jungle.sky.o[1] + jungle.sky.step * jungle.sky.n[1] + 4 : 45);      // the video goes above the treetops too
-    this.quad = new Quad(fitted(CRAFT.spec, this.blades), { solids: jungle.solids, gravity: 9.81, wind: breeze }); this.quad.endless = false; this.pilot = new Pilot(this.quad); this.revs = this.quad.d.fullW / derive(CRAFT.spec).fullW;
+    this.quad = new Quad(fitted(this.spec, this.blades), { solids: jungle.solids, gravity: 9.81, wind: breeze }); this.quad.endless = false; this.pilot = new Pilot(this.quad); this.revs = this.quad.d.fullW / derive(this.spec).fullW;
     this.pose = { p: [0, 0, 0], q: [0, 0, 0, 1] }; this._was = new Float64Array(7); this._last = [0, 0, 0]; this._jam = [0, 0, 0]; this.spots = Array.from({ length: SPOTS }, () => ({ p: [0, 0, 0], yaw: 0, t: -1 })); this.home = { p: [...jungle.spawn.p], yaw: jungle.spawn.yaw, t: 0 };
     this.windows = jungle.windows.map((w, i) => { const l = Math.hypot(...w.n) || 1, n = w.n.map(v => v / l), h = Math.hypot(n[0], n[2]), r = h > 0.05 ? [-n[2] / h, 0, n[0] / h] : [1, 0, 0], u = [r[1] * n[2] - r[2] * n[1], r[2] * n[0] - r[0] * n[2], r[0] * n[1] - r[1] * n[0]]; return { i, c: w.c, n, r, u, hw: w.w / 2 * 1.08, hh: w.h / 2 * 1.08, level: w.level, kind: w.kind, found: false }; });
     this.apply(); this.start();
@@ -48,7 +49,7 @@ export class Flight {
   }
   setHands(sprung, radio) { if (sprung === this.sprung && radio === this.radio) return; this.sprung = sprung; this.radio = radio; this.apply(); }
   // other propellers, on the bench or in the air: they go on turning at the speed that lifts the same
-  setBlades(n) { if (n === this.blades) return; this.blades = n; const q = this.quad, k = q.d.kT; q.spec = fitted(CRAFT.spec, n); q.d = derive(q.spec); this.pilot.tune(); for (let i = 0; i < 4; i++) q.mw[i] *= Math.sqrt(k / q.d.kT); this.revs = q.d.fullW / derive(CRAFT.spec).fullW; }
+  setBlades(n) { if (n === this.blades) return; this.blades = n; const q = this.quad, k = q.d.kT; q.spec = fitted(this.spec, n); q.d = derive(q.spec); this.pilot.tune(); for (let i = 0; i < 4; i++) q.mw[i] *= Math.sqrt(k / q.d.kT); this.revs = q.d.fullW / derive(this.spec).fullW; }
   get manualThr() { return this.flight !== 'easy'; }
   hoverStick() { return thrFor(this.quad, this.pilot, 1); }
 
@@ -69,14 +70,14 @@ export class Flight {
     const q = this.quad, f = this.pilot, s = this.st; this.t += dt; this.stateT += dt;
     if (this.state === 'hang') {
       const h = this.hang; this._pin(); h.need = this.manualThr && !this.sprung ? this.hoverStick() : this.radio ? 0.5 : -1; const was = h.e, e = h.e = h.need < 0 ? 0 : s.thr - h.need;
-      h.tol = Math.min(0.09, h.need * 0.15); if (this.stateT > 0.6 && (Math.abs(e) < h.tol || h.need < 0 || was * e < 0)) { this.state = 'fly'; this.stateT = 0; f.reset(); f.landed = false; } else return;      // yours as the stick reaches the hover or passes it
+      h.tol = Math.min(0.09, h.need * 0.15); if (!this.lock && this.stateT > 0.6 && (Math.abs(e) < h.tol || h.need < 0 || was * e < 0)) { this.state = 'fly'; this.stateT = 0; f.reset(); f.landed = false; } else return;      // yours as the stick reaches the hover or passes it
     }
     if (this.state === 'lost') { if (this.stateT > LOST) this.back(); return; }
     if (this.state === 'fly') this.time += dt;
     this.acc += dt; let n = Math.floor(this.acc / H); this.acc -= n * H; for (; n > 0; n--) { if (n === 1) this._save(); f.step(H, s); q.step(H, f.out); } this._mix(clamp(this.acc / H, 0, 1));
     if (q.soc < 0.3) q.soc = 0.3;            // the pack runs down as a real one does, but never out: nothing here makes you land
     if (q.bad || !Number.isFinite(q.p[0] + q.p[1] + q.p[2] + q.q[0] + q.q[3] + q.v[0] + q.v[1] + q.v[2] + q.w[0] + q.w[1] + q.w[2] + q.mw[0] + q.mw[1] + q.mw[2] + q.mw[3] + q.vb)) { this._heal(); return; }
-    this._bumps(dt); if (this.state === 'tumble') { if (this.stateT > TUMBLE) this.back(); return; }
+    this._bumps(dt); if (this.state === 'tumble') { if (this.stateT > this.fall) this.back(); return; }
     this._windows(); this._trouble(dt); for (let i = 0; i < 3; i++) this._last[i] = q.p[i];
   }
   // the sums went wrong (never seen in flight): put it back in the air, whole
@@ -86,11 +87,11 @@ export class Flight {
     const q = this.quad; this.bump += dt; for (const h of q.hits) if (h.v > 0.5 && !(q.armed && this.pilot.landed)) { this.bump = 0; if (this.on.hit) this.on.hit(h.v, h.mat, h.p); } q.hits.length = 0;
     const k = q.knock; q.knock = 0; if (this.state !== 'fly') return; if (k > 0.6) { this.bump = 0; if (this.streak) { if (this.on.streak) this.on.streak(this.streak); this.streak = 0; } } if (k > HARD) this.crash('hit', k);
   }
-  // hit: something hard, down: on its back or wedged, water, range: out of the area
-  crash(why, v = 0) { if (this.state !== 'fly') return; const fall = why === 'hit' || why === 'down'; this.state = fall ? 'tumble' : 'lost'; this.why = why; this.stateT = 0; this.streak = 0; if (fall) this.quad.crashed = true; if (this.on.crash) this.on.crash(why, v); }
+  // hit: something hard, down: on its back or wedged, water, range: out of the area, shot: in a fight (running: with a prop gone the other motors go on)
+  crash(why, v = 0, running = false) { if (this.state !== 'fly') return; const fall = why === 'hit' || why === 'down' || why === 'shot'; this.fall = why === 'shot' ? SHOT : TUMBLE; this.state = fall ? 'tumble' : 'lost'; this.why = why; this.stateT = 0; this.streak = 0; if (fall && !running) this.quad.crashed = true; if (this.on.crash) this.on.crash(why, v); }
   // back at a safe spot: the newest that is a second old and a few metres from where it went wrong
   back() {
-    const p = this.quad.p, why = this.why; let b = null; for (const s of this.spots) if (s.t >= 0 && this.t - s.t > 1.2 && Math.hypot(s.p[0] - p[0], s.p[1] - p[1], s.p[2] - p[2]) > 2.5 && (!b || s.t > b.t)) b = s;
+    const p = this.quad.p, why = this.why, h = this.haven && this.haven(why); if (h) { for (const s of this.spots) s.t = -1; this.float(h.p, h.yaw); if (this.on.back) this.on.back(why); return; } let b = null; for (const s of this.spots) if (s.t >= 0 && this.t - s.t > 1.2 && Math.hypot(s.p[0] - p[0], s.p[1] - p[1], s.p[2] - p[2]) > 2.5 && (!b || s.t > b.t)) b = s;
     if (!b) for (const s of this.spots) if (s.t >= 0 && (!b || s.t < b.t)) b = s; b = b || this.home; const t = b.t; for (const s of this.spots) if (s.t > t) s.t = -1;      // what came after it led to the crash
     this.float(b.p, why === 'range' ? Math.atan2(b.p[0], b.p[2]) : b.yaw); if (this.on.back) this.on.back(why);
   }
@@ -111,7 +112,8 @@ export class Flight {
   _trouble(dt) {
     const q = this.quad, p = q.p, J = this.J, gy = J.height(p[0], p[2]); if (this.state !== 'fly') return;
     if (p[1] - 0.03 < J.waterY && gy < J.waterY) { this.crash('water'); return; }
-    const r = Math.hypot(p[0], p[2]); this.signal = clamp(Math.max(r - PLAY, p[1] - this.top) / EDGE, 0, 1); if (this.signal >= 1) { this.crash('range'); return; }
+    const r = Math.hypot(p[0], p[2]), over = this.top - p[1]; this.left = Math.min(PLAY - r, over); this.high = over < PLAY - r;      // metres to the edge of the area, and whether that is the ceiling
+    this.signal = clamp(Math.max(r - PLAY, p[1] - this.top) / EDGE, 0, 1); if (this.signal >= 1) { this.crash('range'); return; }
     const up = q.up(U)[1], sp = Math.hypot(q.v[0], q.v[1], q.v[2]); if (q.contact > 0.3 && up < 0.35 && sp < 1.2) this.down += dt; else this.down = Math.max(0, this.down - dt * 2);
     const j = this._jam; if (q.contact > 0.05 && this.st.thr > 0.12 + (this.manualThr ? this.hoverStick() : 0.5)) { if (Math.hypot(p[0] - j[0], p[1] - j[1], p[2] - j[2]) > 0.4) { for (let i = 0; i < 3; i++) j[i] = p[i]; this.jam = 0; } else this.jam += dt; } else { this.jam = Math.max(0, this.jam - dt * 0.2); if (!this.jam) for (let i = 0; i < 3; i++) j[i] = p[i]; }
     if (this.down > 0.8 || this.jam > 1.6) { this.crash('down'); return; }

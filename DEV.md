@@ -90,7 +90,37 @@ finished each time: { mean, p95, worst } ms, and the spot of the worst), `STAGE`
 
 A radio whose throttle has not been seen at the bottom (`gate` not 'ready') hangs the quad where it is, also in mid-air. A lost WebGL context reloads the page once a minute at most. A hidden page suspends the sound.
 
+## The dogfight
+Greg (2026-12-24): "this is great ... build the dogfight now"; and in free flight he wants "better indication that I'm traveling outside of range". Later: a "long-range FPV" mode through an endless jungle (on his tracker).
+
+**The idea.** You, a five-inch quad with two small guns and a missile, against one rival in a bigger, faster-looking machine, among trees. Three things make it a fight and not target practice:
+- **Windows are where you win.** A missile follows the path you flew, so a tree does not shake it off, but a window does: it bursts in the gap behind you. Threading one also cools the guns, gives a missile and mends something.
+- **You fly, the guns do the last bit.** They swivel a few degrees after a target, sideways little, up and down more in the modes where the nose can't be raised. They overheat, so you shoot in bursts.
+- **You always know what is happening.** The rival's eye swells before it shoots, a lock is heard and seen before the missile flies, and the display says where the rival, the missile, the nearest window and the edge are.
+You shoot warm (amber), it shoots cold (cyan). Nothing in the jungle is cyan, so the rival, its shots and its missiles can always be found by colour.
+
+**Files**
+| File | What |
+|---|---|
+| js/fight/fight.js | the rules. Pure maths, runs in Node. `RULES`, `RIVALS`, `DAMAGE` at the top |
+| js/fight/ace.js, nav.js, rival-spec.js | the rival's brain, its map of the open air, the numbers of its machine. Pure maths |
+| js/fight/fx.js, rival.js | what it looks like: rounds, flashes, smoke, missiles, bursts, wreckage, the fence at the edge; the rival's machine |
+| js/fight/noises.js | what it sounds like, made in Web Audio like js/sound.js |
+| js/fight/display.js, js/hud.js | what the goggles show. js/fly/menu.js, style.css: the title, the pause rows, the page after a fight |
+| tools/test-fight.mjs | whole fights without a picture |
+
+**What there is to read.** `F` = the Fight (`GAME.fight` on the page, null in free flight).
+- `F.state` 'count' (3-2-1, both hang) > 'live' > 'over' (slow motion, then the page after it); `F.time` seconds fought; `F.goal`; `F.winner`; `F.damage` 'parts' or 'bar'; `F.rounds` [{ p, v, o (muzzle), by, age, id }]; `F.missiles` [{ p, d (unit direction), v, age, by, at, eta, snag }].
+- `F.me`, `F.foe`: fighters. `p`, `v`, `quad`, `flight` (js/fly/flight.js; `flight.pose` is where to draw it, `flight.state` 'hang', 'fly', 'tumble', 'lost'), `r` (radius), `hull` 0..100, `parts` { prop: [rear right, front right, rear left, front left], video, battery, gun } each 1..0, `heat` 0..1, `jam` seconds shut, `firing`, `charge` 0..1 (the rival's eye), `aim` and `gun` (unit directions: where it points, where the guns have swivelled to), `lead` (unit direction to shoot at), `track` (on target), `off` (degrees off), `sees`, `dist`, `lock` 0..1, `locked`, `missiles`, `threat` (the missile that will reach it first, or null), `exit` (the window to run for: { c, n, r, u, hw, hh, level }), `guard` seconds safe, `out` (shot down), `score`, `shots`, `hits`, `dodged`, `shaken`.
+- `flight.left`: metres to the edge of the area, negative beyond it; `flight.high`: the edge is the ceiling; `flight.signal` 0..1 from the edge to where the video is gone, EDGE metres on. `PLAY` (js/const.js): the area's radius, round the middle of the world.
+
+**Events**, `F.on(e)`, passed to `event(e)` of fx, noises and display. `e.is`, mostly with `who` (a fighter):
+begin; count { n }; go; round { b }; strike { p, d } (a round on wood); knock { v, mat, p } (the rival touches something); hurt { by, p, n, part, how 'gun' or 'missile' }; shield { p } (hit while safe); jam, cool (guns too hot, ready again); locking, locked, unlocked; launch { m }; shaken { m, w }; boom { m, p, why 'hit', 'wood', 'window', 'spent' }; supply { w, got: ['cool', 'missile', 'hull', a part] }; crash { why }; down { by, how 'gun', 'missile', 'prop', 'crash' }; back; over (who won).
+
+**Budget** for everything a fight adds, on this laptop: 1.2 ms of GPU, 1.5 ms of JavaScript a frame, no garbage in the steady state, no hitch at the first shot or burst (make and draw everything once while loading).
+
 ## Pictures and timing
+A fight, in pictures: `index.html?q=high` with `--do "GAME.start('fight'),GAME.robot(6,true),GAME.run(8)" /abs/a.png` (a robot flies you round the easy way and shoots when it can; `GAME.run(s)` flies on s seconds and draws).
 `node tools/test-grow.mjs [--seed n]` (the jungle: triangles, gaps, clear routes, light on the ground) and `node tools/test-fly.mjs` (physics, a robot round the loop, crashes, water, ten minutes of random sticks). Seeds 1 and 11 each fail one check of the first; 7 is the game's.
 Add `--window x,y` to the next one for a real full-screen window at that place on the desktop: the only true test of smoothness. It takes over Greg's screen, so look first whether the desktop is idle.
 `node tools/shoot.mjs 'view.html?q=high' --do "WINDOW(0)" /abs/a.png --do "TOUR(0.3)" /abs/b.png --eval "BENCH()"`: a hidden Chrome on the NVIDIA card, own web server, one run at a time (it waits its turn). Look at the pictures with the Read tool and judge them as
