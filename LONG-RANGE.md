@@ -1,7 +1,7 @@
 # Long-range mode: the plan
 
 Greg, 2026-12-24: "I would love a 'long-range FPV' mode that flies me through a procedurally generated jungle", then: "the journey, with pure cruise as an option, and an increasingly tight gap difficulty as another type of challenge".
-Nothing here is built yet. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
+Step 2 is being built (contract: `DEV.md`, "The river"). The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
 
 ## What it is
 
@@ -31,7 +31,7 @@ One endless river valley per seed, three ways to fly it.
 - One light per stage, sliding slowly: morning, mist, storm, gold, moon.
 - A gap every 45 to 60 m instead of every 25, each in sight three seconds before it, with an easy line of at least 2.1 m past every hard one.
 
-## Greg's choices (Claude's picks first; not answered yet)
+## Greg's choices (he said "Yes, start" to the picks, which come first, 2026-12-24)
 
 1. **What a crash costs:** back to the start of that stretch, 10 to 30 seconds. Or: hang a few metres back; or back to the last mast.
 2. **How strict battery and signal are:** the picture really breaks up; lose it and you are put back where it was last clean; an empty pack puts you back at the last camp. Or: figures only; or lose either and the quad falls.

@@ -123,6 +123,42 @@ begin; count { n }; go; round { b }; strike { p, d } (a round on wood); knock { 
 
 **Budget** for everything a fight adds, on this laptop: 1.2 ms of GPU, 1.5 ms of JavaScript a frame, no garbage in the steady state, no hitch at the first shot or burst (make and draw everything once while loading).
 
+## The river (long range), step 2: Cruise
+Plan: `LONG-RANGE.md`. Studies and prototypes: `lab/long-range/` (`studies.md` has the measurements). This step: one endless river you can fly as **Cruise**. No masts, battery, link, storm or characters yet, but nothing here may stand in their way.
+The round jungle and the dogfight stay exactly as they are: same picture, same hash from `tools/test-grow.mjs`, same results from `tools/test-fly.mjs` and `tools/test-fight.mjs`.
+
+**Places are numbers in true metres everywhere in JavaScript**, however far out (y up, you fly towards -z along `x = mid(z)`; piece k holds z from -(k+1)*60 to -k*60). Only the card gets small numbers: positions relative to a piece, and a render origin that moves in steps of 256 m.
+
+**Files, and whose they are while this is built**
+| Part | Files |
+|---|---|
+| grow | js/grow/* (from lab/long-range/grow/js/grow), new js/grow/river.js (page), js/grow/river-worker.js, js/fly/patches.js (its solids), tools/test-river.mjs |
+| draw | js/render/*, new js/render/pack.js, view.html |
+| fly | js/fly/* but patches.js, js/game.js, js/hud.js, js/sound.js, js/craft.js, js/const.js, js/fight/* (only if a bound moved), index.html, style.css, tools/test-fly.mjs, new tools/test-cruise.mjs |
+
+**The river on the page**, `import { River } from './grow/river.js'`; it can be used wherever a jungle `J` can:
+- `const R = new River({ seed, meshes, surfaces, worker })`; `await R.begin(k = 0, onProgress)`: resolves when the first pieces stand. `worker: false` grows in this thread (Node, tests). `R.end()` stops the worker.
+- `R.follow(p, v)` once a frame, `p` true place, `v` speed: asks for pieces ahead of where you are going and drops those far behind. At most one piece is taken in a frame; it makes no garbage when nothing arrives. Keeps 4 ahead (the way you fly) and 3 behind.
+- `R.on = { add(piece), drop(k) }`. `R.pieces`: a Map from k to the piece. `R.ready(z)`: is the piece there.
+- As a jungle: `spawn { p, yaw }`, `height(x, z)` (true everywhere, also where no piece stands), `waterY` 0, `top` (the ceiling), `solids` (below), `windows` (those of the standing pieces, true places, each with a lasting `id`; the array is refilled in place and `R.changed` counts up), `ways` (`R.way(s)`: points of strand s, 0 easy and 1 harder, of the standing pieces in flying order, true places).
+- `mid(z)`, `side(x, z)`: metres from the middle line. `REACH` 52: solid and full detail to there. Scenery to 150 m each side.
+- `R.solids` answers `near(x, y, z, R, out)`, `ray(...)` and the rest exactly as `Solids` in js/fly/collide.js does, from typed arrays of the pieces around the question. The objects it hands out are its own and used again; they hold until the next call.
+
+**A piece**, as the worker sends it (all big arrays transferred): `{ k, o: [x, z], ground: { n, m, step, h, mix }, bark: { buf, idx, cells }, plants, sky, solids, windows, ways, low, high, stats }`. Everything in ground, bark, plants and solids is relative to `o` (true place = o + number); windows and ways are true places. `plants` is what `packPlants(items, meshes, o)` of js/render/pack.js returns: that function belongs to draw, runs in the worker (no DOM, no three.js), and takes the grower's `items` (name > Float32Array, 10 numbers each, true places). sky: the openness grid of the piece, 2 m cells lined up with multiples of 2 m, 128 columns' worth is wrapped on the card.
+
+**The stage**
+- `await stage.setRiver(R, onProgress)` instead of `setWorld(J)`: loads what stands, then listens to `R.on`. `setWorld(J)` afterwards brings the round jungle back. Either way the other one's memory on the card is given back.
+- `const O = stage.follow(x, z)` once a frame before the camera is placed: `O = [ox, oz]`, multiples of 256 (0, 0 for the round jungle). Everything handed to the stage (camera, guests, flashes, sparks, `project`) is then true place minus O. A move of the origin must not show.
+- `render()` uploads at most 1 MB a frame, redraws at most one tile of the sun map a frame, and draws a piece only when all of it is there. `stage.river.ready(z)`.
+- `uEdge.x = 0` means no mirror: `fold()` returns its argument.
+
+**The flight**
+- The bounds move out of js/fly/flight.js into an object the mode supplies: `flight.bounds = { left(p), high, signal(p), spotOk(p), push(p, v, out) }`; js/fly/bounds.js has `round(J)` (today's rules, to the last digit) and `river(R)`: past 38 m from the middle line air pushes you back gently, stronger to 50 m; the ceiling is `R.top`, soft in the same way; no signal loss in Cruise.
+- `new Flight(R, { spec: CRUISER.spec, ... })`: the 7-inch, a second entry in js/fly/craft-spec.js with the numbers of the craft study. The pack never empties in Cruise.
+- Cruise: from the title and the pause menu, "Cruise the river". The display fades out after a few seconds and comes back while you pause or touch H. A crash hangs you at the last safe spot, as now. Gaps give the small note, no score. The furthest kilometre is kept with `store.js` as `river` { seed, k }, and Cruise goes on from there; "Start again" goes back to the beginning.
+
+**Budget** on this laptop: 60 frames a second at 25 m/s, no frame over 33 ms, main thread under 4 ms, the worker under half a core, card memory under 2.5 GB and flat over 20 km.
+
 ## Pictures and timing
 A fight, in pictures: `index.html?q=high` with `--do "GAME.start('fight'),GAME.robot(6,true),GAME.run(8)" /abs/a.png` (a robot flies you round the easy way and shoots when it can; `GAME.run(s)` flies on s seconds and draws).
 `node tools/test-grow.mjs [--seed n]` (the jungle: triangles, gaps, clear routes, light on the ground) and `node tools/test-fly.mjs` (physics, a robot round the loop, crashes, water, ten minutes of random sticks). Seeds 1 and 11 each fail one check of the first; 7 is the game's.
