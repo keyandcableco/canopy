@@ -5,6 +5,7 @@ jungle to fly through, no enemies yet. If it isn't beautiful and smooth, we chan
 
 Plain JavaScript modules and three.js r160 (`vendor/three.module.min.js`), WebGL2 only (no WebGPU on this laptop), no build step, no npm packages. The flight code comes from `~/sky-sticks`.
 Run: `/usr/bin/python3 serve.py --open` (port 8794) starts Chrome on the NVIDIA card, on the screen with the highest refresh rate, and stops when the window is shut. How to play and what to change: `README.md`.
+The next mode, long range, is planned in `LONG-RANGE.md` (not built yet; studies and prototypes in `lab/long-range/`).
 
 ## Greg decided (2026-12-24)
 - Real quad physics with a bit more power than life. Solo first. Both kinds of damage later (hits knock out a prop or the video feed; or a plain health bar), as a choice.

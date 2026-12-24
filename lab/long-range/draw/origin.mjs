@@ -1,0 +1,13 @@
+// how far from the origin 32-bit shader arithmetic stays good, and whether last frame's matrix can be carried over a shift of the origin
+import * as THREE from '/home/gregory/canopy/vendor/three.module.min.js';
+const f = Math.fround, W = 1920, H = 1080, tx = Math.tan(55 * Math.PI / 180) * 1.12, ty = tx * H / W, near = .05, far = 700;
+const mul32 = (m, x, y, z) => [0, 1, 2, 3].map(r => f(f(f(f(m[r]) * f(x)) + f(f(m[4 + r]) * f(y))) + f(f(f(m[8 + r]) * f(z)) + f(m[12 + r]))));
+const cam = (X, yaw) => { const c = new THREE.PerspectiveCamera(); c.position.set(X, 5, X * .7); c.rotation.set(-.1, yaw, 0, 'YXZ'); c.updateMatrixWorld(); const P = new THREE.Matrix4(), M = P.elements; M.fill(0); M[0] = 1 / tx; M[5] = 1 / ty; M[10] = -(far + near) / (far - near); M[11] = -1; M[14] = -2 * far * near / (far - near); return { c, vp: new THREE.Matrix4().multiplyMatrices(P, c.matrixWorldInverse) }; };
+for (const X of [0, 1024, 2048, 4096, 8192, 16384]) {
+  let out = `${X} m out:`; for (const d of [1, 5, 50]) { let worst = 0, sum = 0, n = 0, back = 0; for (let i = 0; i < 3000; i++) { const { c, vp } = cam(X + Math.random() * 40, Math.random() * 6.28), e = c.matrixWorld.elements, a = (Math.random() * 2 - 1) * tx * .8, b = (Math.random() * 2 - 1) * ty * .8; const p = [0, 1, 2].map(k => e[12 + k] + (e[k] * a + e[4 + k] * b - e[8 + k]) * d);
+    const q = mul32(vp.elements, ...p), Q = [0, 1, 3].map(r => vp.elements[r] * p[0] + vp.elements[4 + r] * p[1] + vp.elements[8 + r] * p[2] + vp.elements[12 + r]); const er = Math.hypot((q[0] / q[3] - Q[0] / Q[2]) * W / 2, (q[1] / q[3] - Q[1] / Q[2]) * H / 2); worst = Math.max(worst, er); sum += er; n++;
+    // and back: depth and pixel to a place in the world, as worldAt() does
+    const inv = vp.clone().invert().elements, ndc = [Q[0] / Q[2], Q[1] / Q[2], (vp.elements[2] * p[0] + vp.elements[6] * p[1] + vp.elements[10] * p[2] + vp.elements[14]) / Q[2]], w = mul32(inv, ...ndc); back = Math.max(back, Math.hypot(w[0] / w[3] - p[0], w[1] / w[3] - p[1], w[2] / w[3] - p[2])); }
+    out += `   at ${d} m: ${(sum / n).toFixed(3)} px mean, ${worst.toFixed(2)} worst, place back ${(back * 1000).toFixed(1)} mm;`; } console.log(out); }
+// carry last frame's matrix over a shift s: prev' = prev * translate(s); a point keeps its place on last frame's screen
+const s = 2048, a = cam(2047.8, 1), p = new THREE.Vector4(2040, 3, 1430, 1), old = p.clone().applyMatrix4(a.vp), moved = a.vp.clone().multiply(new THREE.Matrix4().makeTranslation(s, 0, 0)), q = new THREE.Vector4(2040 - s, 3, 1430, 1).applyMatrix4(moved); console.log('shift carried over, px apart:', Math.hypot(old.x / old.w - q.x / q.w, old.y / old.w - q.y / q.w) * W / 2);

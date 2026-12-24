@@ -1,0 +1,128 @@
+// Canopy — js/render/glsl.js: the shader text every pass shares: the frame's numbers, small tools, the mist, and one light for everything (bark, ground, leaves, water
+// and the guests that the fly part adds), so nothing looks pasted in.
+export const FLASHES = 6;
+export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1;      // size of the block below, in vec4
+export const FRAME = /* glsl */`
+layout(std140) uniform Frame {
+  mat4 uVP, uVPn, uPrevVP, uInvVP;      // with TAA jitter, without, last frame's without, inverse of the first
+  vec4 uCam;       // eye, time
+  vec4 uCam0;      // last frame's eye, frame number 0..63
+  vec4 uSun;       // towards the sun, sun map texel (uv)
+  vec4 uSunE;      // sunlight rgb, how strongly it lights the mist
+  vec4 uSkyE;      // light of the open sky rgb, light that seeps through the canopy
+  vec4 uMap;       // sun map: uv per metre x, z, offset x, z
+  vec4 uMapY;      // sun map: lowest y, 1 / its height, sun x/y, sun z/y
+  vec4 uVolO, uVolS;      // sky volume: origin, 1 / extent; uVolO.w: how far the forest is drawn; uVolS.w: how many flashes there are now
+  vec4 uRes;       // drawn size in pixels, 1 / that
+  vec4 uUV;        // drawn part of the textures x, y; water level; seconds since the last frame
+  vec4 uEdge;      // half size of the grown square, side of the camera x, z; how far mist is marched
+  vec4 uFog;       // density at the ground, 1 / its fall-off height, ground level, density everywhere
+  vec4 uMisc;      // tan of the half view across, up, wind, detail (1 high, 0 low)
+  vec4 uAir;       // light of the mist: everywhere, under open sky, from sun near by; curve of the sky volume (over 1 deepens the shade)
+  vec4 uOld;       // last frame: drawn part of the textures x, y; drawn size in pixels
+  vec4 uRX, uRY, uRZ;      // the view in world space: right and up at the edge of the picture, straight ahead
+  vec4 uSH[9];     // the forest photo's light as spherical harmonics, average 1
+  vec4 uBlob[4];   // soft shadows of guests: centre, radius
+  vec4 uFlash[12]; // short-lived lights (a fight): place, how far they reach | light at one metre rgb, how wide the source is
+  vec4 uShock;     // a burst that shakes the leaves: centre, how far its front has got (0 = none)
+};
+#define PI 3.14159265
+`;
+
+export const FULL_VS = /* glsl */`out vec2 vUV; void main() { vUV = vec2(gl_VertexID == 1 ? 2. : 0., gl_VertexID == 2 ? 2. : 0.); gl_Position = vec4(vUV * 2. - 1., 0., 1.); }`;
+
+export const TOOLS = /* glsl */`
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+float ignT(vec2 p) { return fract(ign(p) + uCam0.w * .61803399); }      // changes every frame, averages out under TAA
+vec2 octE(vec3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); vec2 o = n.z >= 0. ? n.xy : (1. - abs(n.yx)) * vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.); return o * .5 + .5; }
+vec3 octD(vec2 e) { e = e * 2. - 1.; vec3 n = vec3(e, 1. - abs(e.x) - abs(e.y)); float t = max(-n.z, 0.); n.x += n.x >= 0. ? -t : t; n.y += n.y >= 0. ? -t : t; return normalize(n); }
+float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+// the grown square goes on as its own mirror image beyond its edges, so there is never an end to see
+vec3 fold(vec3 p) { vec2 a = abs(p.xz); p.xz = sign(p.xz) * (uEdge.x - abs(uEdge.x - a)); return p; }
+vec3 worldAt(vec2 uv, float z) { vec4 h = uInvVP * vec4(uv * 2. - 1., z * 2. - 1., 1.); return h.xyz / h.w; }
+`;
+
+export const AIR = /* glsl */`
+float airDensity(float y) { return uFog.x * exp(-max(y - uFog.z, -3.) * uFog.y) + uFog.w; }
+float airDepth(vec3 a, vec3 b) {      // how much mist lies between two points
+  float d = distance(a, b), k = uFog.y, y0 = max(a.y - uFog.z, -3.), y1 = max(b.y - uFog.z, -3.), dy = (y1 - y0) * k;
+  float m = abs(dy) < .01 ? exp(-.5 * (y0 + y1) * k) : (exp(-y0 * k) - exp(-y1 * k)) / dy; return (uFog.x * m + uFog.w) * d;
+}
+float through_(vec3 p) { return exp(-airDepth(uCam.xyz, p)) * (1. - smoothstep(.6, .97, distance(uCam.xyz, p) / uVolO.w)); }      // how much of p gets through; nothing by the drawing distance
+vec3 mist(vec3 col, vec3 p, vec3 src) { float t = through_(p); return col * t + src * (1. - t); }
+// light of the mist from the sky: a trace under the trees, nearly as bright as the sky itself above them
+float mistLight(float op) { return uAir.x + uAir.y * op + .85 * op * op * op * op; }
+`;
+
+// needs: sampler2DShadow tSun, sampler2D tSunZ (the same map, plain), sampler3D tSky, sampler3D tSunny, sampler2D tEnv
+export const LIGHT = /* glsl */`
+uniform sampler2DShadow tSun; uniform sampler3D tSky, tSunny;
+#ifndef GUEST
+uniform sampler2D tSunZ;
+#endif
+ uniform sampler2D tEnv;
+vec3 volUV(vec3 p) { return (p - uVolO.xyz) * uVolS.xyz; }
+vec3 sunUV(vec3 p) { return vec3((p.xz - uMapY.zw * p.y) * uMap.xy + uMap.zw, 1. - (p.y - uMapY.x) * uMapY.y); }
+float skyOpen(vec3 p) { float e = clamp((p.y - uVolO.y) * uVolS.y - .92, 0., .08) / .08; return mix(pow(textureLod(tSky, volUV(p), 0.).r, uAir.w), 1., e); }
+float blobs(vec3 p) {      // soft shadow of the quad and the like: distance from its middle to the line towards the sun
+  float s = 1.; for (int i = 0; i < 4; i++) { vec4 b = uBlob[i]; if (b.w <= 0.) break; vec3 d = b.xyz - p; float t = dot(d, uSun.xyz); if (t < .02) continue; float r = length(d - uSun.xyz * t), w = b.w * .55 + t * .012; s *= 1. - .85 * exp(-r * r / (w * w)) * min(1., b.w / w * 1.4); } return s;
+}
+float sunAt(vec3 p, vec3 n, float jit, int taps) {
+  float b = blobs(p); vec3 q = sunUV(p); if (q.z <= 0.) return b; q.z -= .02 * uMapY.y;
+  if (taps <= 1) return b * texture(tSun, q);
+  float a = jit * 6.2831853, near = 0., cnt = 0.; vec2 R = vec2(cos(a), sin(a));
+#ifdef GUEST
+  float gap = 12.;
+#else
+  // how far away is what blocks the sun: that sets how soft the edge is (the sun is half a degree wide)
+  for (int i = 0; i < 5; i++) { float r = sqrt((float(i) + .5) / 5.) * .30, t = float(i) * 2.399963; vec2 o = r * vec2(cos(t) * R.x - sin(t) * R.y, sin(t) * R.x + cos(t) * R.y); float z = textureLod(tSunZ, q.xy + o * uMap.xy, 0.).r; if (z < q.z - .0004) { near += z; cnt++; } }
+  if (cnt < .5) return b * texture(tSun, q);
+  float gap = (q.z - near / cnt) / uMapY.y;
+#endif
+  float rad = clamp(gap * .0065, .022, .28), s = 0.;
+  for (int i = 0; i < taps; i++) { float r = sqrt((float(i) + .5) / float(taps)) * rad, t = float(i) * 2.399963; vec2 o = r * vec2(cos(t) * R.x - sin(t) * R.y, sin(t) * R.x + cos(t) * R.y); s += texture(tSun, vec3(q.xy + o * uMap.xy, q.z)); }
+  return b * s / float(taps);
+}
+vec3 shLight(vec3 n) { return max(vec3(0.), uSH[0].rgb + uSH[1].rgb * n.y + uSH[2].rgb * n.z + uSH[3].rgb * n.x + uSH[4].rgb * n.x * n.y + uSH[5].rgb * n.y * n.z + uSH[6].rgb * (3. * n.z * n.z - 1.) + uSH[7].rgb * n.x * n.z + uSH[8].rgb * (n.x * n.x - n.y * n.y)); }
+vec3 envAt(vec3 d, float rough) { vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + .5, acos(clamp(d.y, -1., 1.)) / PI); return textureLod(tEnv, uv, 1. + rough * 5.5).rgb; }
+struct Sky { float open; vec3 dir, bounce; };
+Sky skyFrom(vec3 p) {      // how open the sky is here, from where the light comes, and the sun's light coming back off what it hits nearby
+  Sky s; const vec2 k = vec2(1., -1.); float e = 2.2; vec3 q = p + vec3(0., .8, 0.);
+  float a = skyOpen(q + e * k.xyy), b = skyOpen(q + e * k.yyx), c = skyOpen(q + e * k.yxy), d = skyOpen(q + e * k.xxx);
+  s.open = .25 * (a + b + c + d); s.dir = normalize(vec3(0., .10 + .25 * s.open, 0.) + a * k.xyy + b * k.yyx + c * k.yxy + d * k.xxx);
+  float g = textureLod(tSunny, volUV(p - vec3(0., .8, 0.)), 1.4).r, h = textureLod(tSunny, volUV(p), 2.6).r; s.bounce = uSunE.rgb * vec3(.105, .088, .034) * (g + h); return s;
+}
+vec3 ambient(Sky s, vec3 n, float ao) {
+  float w = .5 + .5 * dot(n, s.dir); vec3 sh = shLight(n);
+  vec3 sky = uSkyE.rgb * s.open * mix(.18, 1.25, w * w) * mix(vec3(1.), sh, .55);
+  vec3 leak = uSkyE.w * vec3(.74, .95, .52) * (.62 + .38 * n.y) * (.35 + .65 * w) * (.45 + 2.2 * s.open);      // light sifted green through the leaves above
+  return (sky + leak + s.bounce * (.62 - .38 * n.y)) * ao;
+}
+float ggx(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d); }
+// a short-lived light on a surface: inverse square, brought down to nothing where its reach ends, so it can be cut off there
+float flashFall(float d2, float reach, float wide) { return max(0., 1. / (d2 + wide * wide) - 1. / (reach * reach + wide * wide)); }
+vec3 flashOn(vec3 p, vec3 n, vec3 v, vec3 alb, float rough, float trans, float metal, vec4 L, vec4 C) {
+  vec3 l = L.xyz - p; float d2 = dot(l, l); if (d2 > L.w * L.w) return vec3(0.); float d = sqrt(d2 + 1e-5); l /= d; float nl = dot(n, l), nv = max(dot(n, v), .05), up = max(0., (nl + .12) / 1.12), a = min(1., max(rough * rough, .02) + C.w * .4 / (d + .2));
+  vec3 h = normalize(l + v), f0 = mix(vec3(.04), alb, metal), F = f0 + (1. - f0) * pow(1. - max(dot(l, h), 0.), 5.); float k = (rough + 1.) * (rough + 1.) / 8.;
+  vec3 c = alb * (1. - metal) * up * (1. - .35 * trans) + pow(alb, vec3(.72)) * vec3(1.05, 1., .32) * trans * max(-nl, 0.) * .9; if (nl > 0.) c += F * min(ggx(max(dot(n, h), 0.), a) * .25 / ((nl * (1. - k) + k) * (nv * (1. - k) + k)), 12.) * nl;
+  return c * C.rgb * flashFall(d2, L.w, C.w);
+}
+vec3 flashes(vec3 p, vec3 n, vec3 v, vec3 alb, float rough, float metal) { vec3 c = vec3(0.); for (int i = 0; i < int(uVolS.w); i++) c += flashOn(p, n, v, alb, rough, 0., metal, uFlash[i * 2], uFlash[i * 2 + 1]); return c; }
+// one surface, lit. trans: how much light comes through (thin leaves), metal: only guests use it
+vec3 lit(vec3 p, vec3 n, vec3 v, vec3 alb, float ao, float rough, float trans, float metal, float jit, int taps) {
+  vec3 L = uSun.xyz, q = fold(p); float nl = dot(n, L), nv = max(dot(n, v), .02), a = max(rough * rough, .012);
+  Sky s = skyFrom(q); float vis = 0.;
+  if (trans > .01 || nl > 0.) vis = sunAt(q + n * (nl > 0. ? .035 : -.02) + L * (trans > .01 ? .07 : .03), n, jit, taps);
+  vec3 f0 = mix(vec3(.04), alb, metal), dif = alb * (1. - metal), h = normalize(L + v); float nh = max(dot(n, h), 0.), lh = max(dot(L, h), 0.);
+  // light through a leaf is yellower and more saturated than light off it
+  vec3 thru = pow(alb, vec3(.72)) * vec3(1.05, 1.0, .32) * trans;
+  float micro = mix(1., ao, .5);      // small crevices see little of the sun either
+  vec3 c = uSunE.rgb * vis * micro * (dif * max(nl, 0.) * (1. - .35 * trans) + thru * (max(-nl, 0.) * .9 + .10));
+  c += ambient(s, n, ao) * dif * (1. - .3 * trans) + ambient(s, -n, ao) * thru * .55;
+  if (nl > 0.) { vec3 F = f0 + (1. - f0) * pow(1. - lh, 5.); float k = (rough + 1.) * (rough + 1.) / 8., g = 1. / ((nl * (1. - k) + k) * (nv * (1. - k) + k)); c += uSunE.rgb * vis * F * min(ggx(nh, a) * g * .25, 24.) * nl * micro; }
+  // the wet shine: the bright gaps overhead, mirrored
+  vec3 r = reflect(-v, n); float so = skyOpen(q + r * 3.5); so = mix(so, s.open, rough) * smoothstep(-.35, .35, r.y + .25); vec3 F = f0 + (max(vec3(1. - rough), f0) - f0) * pow(1. - nv, 5.);
+  c += envAt(r, rough) * uSkyE.rgb * F * (so * 1.15 + .03) * clamp(pow(nv + ao, 1. + rough) - 1. + ao, 0., 1.);
+  return c;
+}
+`;

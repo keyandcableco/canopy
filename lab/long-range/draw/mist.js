@@ -1,0 +1,12 @@
+(async () => {
+  // how far the mist hides things: the same view with everything beyond D left out, compared with the whole. fade: where the shader's own fade-out ends (uVolO.w), huge = mist alone
+  const S = STAGE, J = JUNGLE, L = LR, gl = S.gl, C = S.camera, rad = Math.PI / 180, wf = S.writeFrame; L.over = null; let moved = 0;
+  S.writeFrame = function (dt, t) { wf.call(this, dt, t); const o = L.over; if (!o) return; this.reach = o.draw; this.frame[95] = o.fade; gl.bindBuffer(gl.UNIFORM_BUFFER, this.uFrame.id); gl.bufferSubData(gl.UNIFORM_BUFFER, 95 * 4, this.frame, 95, 1); };
+  L.shot = async (n = 24) => { S.snap(); S.render(0, 12); S.render(0, 12); S.snap(); for (let i = 0; i < n; i++) { S.render(0, 12); if (i % 6 === 5) await L.raf(); } };
+  L.look = (p, yaw, pitch) => { C.position.set(...p); C.rotation.set(pitch * rad, yaw * rad, 0); };
+  L.diff = (a, b) => { let n = 0, s = 0, big = 0, n4 = 0; const h = new Uint32Array(256); for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); h[d]++; s += d; n++; if (d > 8) big++; if (d > 4) n4++; } let c = 0, p99 = 0, p999 = 0; for (let k = 255; k >= 0; k--) { c += h[k]; if (!p999 && c > n * .001) p999 = k; if (!p99 && c > n * .01) { p99 = k; break; } } return { mean: +(s / n).toFixed(2), over8: +(100 * big / n).toFixed(2), p99, p999 }; };
+  S.setScale(1); S.auto = false; await CAM(0, 5, 0, 0, 0); S.lens({ noise: 0 }); const T = L.tourLen, views = [.06, .3, .52, .74, .9].map(s => { L.pose(s * T); return [[C.position.x, C.position.y, C.position.z], C.rotation.y / rad, C.rotation.x / rad]; }); views.push([[4, J.height(4, 30) + 45, 30], 20, -10]);
+  const out = {}, sum = {}; for (const [k, v] of views.entries()) { L.look(...v);
+    for (const fade of [1e6, 130]) { L.over = { draw: 175, fade }; await L.shot(); S.render(0, 12); const ref = L.grab(); await L.shot(); S.render(0, 12); const again = L.diff(ref, L.grab()), row = { again }; for (const D of [60, 90, 120, 160]) { L.over = { draw: D, fade }; await L.shot(); S.render(0, 12); row[D] = L.diff(ref, L.grab()); } out[`view ${k}${k === 5 ? ' (45 m up)' : ''}, ${fade > 1e3 ? 'mist alone' : 'fade to 130'}`] = Object.fromEntries(Object.entries(row).map(([a, b]) => [a, `mean ${b.mean} over8 ${b.over8}% p99 ${b.p99} p999 ${b.p999}`])); } }
+  L.views = views; L.over = null; S.lens({ noise: 1 }); return out;
+})()

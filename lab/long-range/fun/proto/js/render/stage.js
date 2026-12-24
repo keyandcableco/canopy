@@ -1,0 +1,158 @@
+// Canopy — js/render/stage.js: the picture. Owns the frame from the first leaf to the last bit of video noise:
+//   G-buffer (forest.js) > half-size distance, occlusion > marched mist > one light per pixel, water, sky > flashes (a fight) > guests (three.js) and motes > smoothing over time > motion blur
+//   > sparks, smoke, the fence > glow and exposure > lens, film curve, FPV faults.
+import * as THREE from '../../vendor/three.module.min.js';
+import { SUN, HALF } from '../const.js';
+import { Gfx, GpuClock } from './gl.js';
+import { FRAME, FRAME_VEC4, FULL_VS } from './glsl.js';
+import { loadAssets } from './assets.js';
+import { Forest } from './forest.js';
+import { SunMap, lightFS, guestVS, guestFS } from './light.js';
+import { linFS, aoFS, aoBlurFS, marchFS, airBlurFS, moteVS, moteFS } from './air.js';
+import { taaFS, smearFS, blurFS, downFS, upFS, meterFS, lensFS } from './post.js';
+import { Flashes, FLASH, flashFS, flashBox } from './flash.js';
+import { Sparks } from './sparks.js';
+import { Fence } from './fence.js';
+
+// everything that sets the mood, in one place. Light is in made-up units: open shade is about 1.
+export const LOOK = {
+  sun: [17.0, 14.8, 11.4], sunMist: 2.0,    // sunlight; how strongly it lights the mist (the shafts)
+  sky: [3.1, 3.5, 3.5], leak: .30,            // the open sky; light that seeps through the canopy
+  fog: .0065, fogH: 22, fogAll: .0023,        // mist at the ground (per metre), height over which it thins out, mist everywhere
+  mistAll: .019, mistSky: .24, mistSun: .030, shade: 1.6,      // light of the mist everywhere, under open sky, near sunlit places; over 1 deepens the shade under the trees
+  key: .41, evLo: .22, evHi: 2.6,             // exposure: brightness aimed for, limits
+  contrast: 1.52, colour: 1.26,               // the film curve
+  wind: 1,
+};
+const QUALITY = {
+  high: { scale: 1, min: .6, sun: 8192, STEPS: 28, TAPS: 10, detail: 1, lod: 1, reach: 1, far: 130, density: 1, motes: 1400, fall: 40, litter: 3, target: 13.2, flashes: 6, steps: 7 },
+  low: { scale: .5, min: .35, sun: 2048, STEPS: 10, TAPS: 5, detail: 0, lod: .36, reach: .5, far: 75, density: .5, motes: 300, fall: 12, litter: 0, target: 29, flashes: 2, steps: 0 },
+};
+const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+
+export class Stage {
+  constructor(canvas, { quality = 'high' } = {}) {
+    this.canvas = canvas; this.quality = quality; const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' }); r.autoClear = false; r.setPixelRatio(1);
+    const g = this.g = new Gfx(r.getContext()), gl = this.gl = g.gl; this.clock = new GpuClock(g);
+    this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(77.6, 16 / 9, .05, 700); this.camera.position.set(0, 3, 0); this.look = { ...LOOK };
+    this.uFrame = g.ubo('Frame', FRAME_VEC4 * 16); this.frame = new Float32Array(FRAME_VEC4 * 4); this.forest = new Forest(g, HALF); this.guestCam = new THREE.PerspectiveCamera(); this.guestCam.matrixAutoUpdate = false; this.guestCam.matrixWorldAutoUpdate = false;
+    this.fx = { fpv: 1, blur: 1, noise: 1, static: 0 }; this.stats = { gpuMs: 0, cpuMs: 0, tris: 0, calls: 0, scale: 1 }; this.auto = true; this.scale = 1; this.n = 0; this.world = null; this.guests = [];
+    this.vp = new THREE.Matrix4(); this.vpn = new THREE.Matrix4(); this.prev = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.proj = new THREE.Matrix4(); this.eye = [0, 0, 0]; this.eye0 = [0, 0, 0]; this.jit = [0, 0]; this.v3 = new THREE.Vector3(); this.seedN = 0;
+    this.flashes = new Flashes(); this.sparks = new Sparks(g, quality); this.fence = new Fence(g); this.shock = [0, 0, 0, 0];      // what a fight adds: js/fight/fx.js fills them
+    this.mover = { now: new THREE.Matrix4(), was: new THREE.Matrix4(), by: new THREE.Matrix4(), t: new THREE.Matrix4() };      // the one guest that moves by itself (material `moves`): where it is and was
+    this.programs(); this.w = this.h = 0; this.resize(canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height); this.fresh = true;
+  }
+  programs() {
+    const g = this.g, q = QUALITY[this.quality], P = (n, fs, d) => g.program(n, FULL_VS, fs, d);
+    this.p = { lin: P('lin', linFS), ao: P('ao', aoFS, { TAPS: q.TAPS }), aoBlur: P('ao blur', aoBlurFS), march: P('march', marchFS, { STEPS: q.STEPS }), airBlur: P('air blur', airBlurFS), light: P('light', lightFS), flash: P('flash', flashFS, { STEPS: q.steps }), taa: P('taa', taaFS), smear: P('smear', smearFS), blur: P('motion blur', blurFS), down: P('down', downFS), up: P('up', upFS), meter: P('meter', meterFS), lens: P('lens', lensFS, q.detail ? {} : { LITE: 1 }), mote: g.program('motes', moteVS, FRAME + moteFS) };
+    this.sun ||= new SunMap(g, SUN, q.sun); this.flashes.max = q.flashes; this.sparks.setQuality(this.quality);
+  }
+
+  async load(url, onProgress = () => {}, json = null) { this.assets = await loadAssets(this.g, url, onProgress, json); this.meshes = this.assets.meshes; this.forest.setAssets(this.assets); await this.g.ready(); this.sparks.bake(this.quality === 'low'); }
+
+  async setWorld(jungle, onProgress = () => {}) {
+    const q = QUALITY[this.quality], { g, gl, forest: F, sun: S } = this, G = jungle.ground; await g.ready(); this.world = jungle; onProgress(.05); F.setWorld(jungle, { density: q.density }); onProgress(.5); await new Promise(r => setTimeout(r, 0));
+    let y0 = 1e9, y1 = -1e9; for (const h of G.h) if (h < y0) y0 = h; for (const set of [F.bark, F.cell]) for (let i = 0; i < set.n; i++) y1 = Math.max(y1, set.box[i * 6 + 4]); this.low = y0; this.top = y1; S.fit(HALF, y0 - 1, y1 + 1); S.volumes(jungle.sky);
+    F.setDetail(q.lod, q.reach); this.writeFrame(0, 0); g.bind(S.fb, S.size, S.size); gl.clearDepth(1); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); F.drawShadow(this.quality === 'high' ? 1 : 2); onProgress(.85); await new Promise(r => setTimeout(r, 0));
+    S.drawVolume(); this.fresh = true; F.fall = q.fall; F.litter = q.litter; onProgress(1);
+    const u = this.guestU; if (u) this.shareTextures();
+  }
+
+  resize(w, h) {
+    w = Math.max(64, w | 0); h = Math.max(64, h | 0); if (w === this.w && h === this.h) return; this.w = w; this.h = h; const { g, gl, quality } = this, q = QUALITY[quality]; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    const W = this.W = Math.ceil(w * q.scale / 8) * 8, H = this.H = Math.ceil(h * q.scale / 8) * 8, T = this.t || {}; g.drop(...Object.values(T).flat(), ...Object.values(this.f || {}).flat()); this.base = q.scale;
+    const t = this.t = {
+      alb: g.texture(W, H, 'rgba8', { near: true }), nrm: g.texture(W, H, 'rgb10a2', { near: true }), depth: g.texture(W, H, 'd24', { near: true }), lin: g.texture(W / 2, H / 2, 'r32f', { near: true }), ao: g.texture(W / 2, H / 2, 'r8'), ao2: g.texture(W / 2, H / 2, 'r8'),
+      air: [0, 1, 2, 3].map(() => g.texture(W / 4, H / 4, 'rgba16f')), hdr: g.texture(W, H, 'rgba16f'), hist: [0, 1].map(() => g.texture(W, H, 'rgba16f')), blur: g.texture(W, H, 'r11g11b10f'), smear: g.texture(W / 2, H / 2, 'rgba16f'), ev: [0, 1].map(() => g.texture(1, 1, 'rgba16f', { near: true })), glow: [], glowUp: [] };
+    for (let i = 1, a = W >> 1, b = H >> 1; i <= 6; i++, a = Math.max(2, a >> 1), b = Math.max(2, b >> 1)) { t.glow.push(g.texture(a, b, 'r11g11b10f')); if (i < 6) t.glowUp.push(g.texture(a, b, 'r11g11b10f')); }
+    this.f = { gbuf: g.target([t.alb, t.nrm], t.depth), lin: g.target([t.lin]), ao: g.target([t.ao]), ao2: g.target([t.ao2]), air: t.air.map(x => g.target([x])), hdr: g.target([t.hdr]), hdrz: g.target([t.hdr], t.depth), hist: t.hist.map(x => g.target([x])), blur: g.target([t.blur]), smear: g.target([t.smear]), ev: t.ev.map(x => g.target([x])), glow: t.glow.map(x => g.target([x])), glowUp: t.glowUp.map(x => g.target([x])) };
+    for (const f of [...this.f.ev, ...this.f.hist]) { gl.bindFramebuffer(gl.FRAMEBUFFER, f.id); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    this.rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }); this.renderer.setRenderTargetFramebuffer(this.rt, this.f.hdrz.id); this.setScale(1); this.fresh = true; if (this.guestU) this.shareTextures();
+  }
+  setScale(s) { const q = QUALITY[this.quality]; this.scale = Math.max(q.min / q.scale, Math.min(1, s)); this.rw = Math.max(8, Math.floor(this.W * this.scale / 8) * 8); this.rh = Math.max(8, Math.floor(this.H * this.scale / 8) * 8); this.stats.scale = +(this.scale * q.scale).toFixed(3); }
+  // one change at a time: asked again meanwhile, the last wish counts. Nothing is drawn until the new one stands
+  async setQuality(q) { if (!QUALITY[q] || !this.turning && q === this.quality) return; this.wish = q; return this.turning ||= (async () => { try { while (this.wish !== this.quality) await this.change(this.wish); } finally { this.turning = null; } })(); }
+  async change(q) { this.busy = true; try { await this.rebuild(q); } finally { this.busy = false; } }
+  async rebuild(q) { this.quality = q; this.g.programs.filter(P => Object.values(this.p).includes(P)).forEach(P => this.gl.deleteProgram(P.p)); this.g.programs = this.g.programs.filter(P => !Object.values(this.p).includes(P)); const { gl, g } = this; if (this.sun.size !== QUALITY[q].sun) { gl.deleteProgram(this.sun.pSunny.p); g.programs = g.programs.filter(P => P !== this.sun.pSunny); g.drop(this.sun.fb, this.sun.tex, this.sun.sky, this.sun.sunny); this.sun = null; } this.programs(); const { w, h } = this; this.w = 0; this.resize(w, h); await g.ready(); if (this.world) await this.setWorld(this.world); }
+  lens(o) { Object.assign(this.fx, o); }
+  snap() { this.fresh = true; }      // after a jump cut: forget the last frames, meter at once
+
+  // where a world point ends up on the screen, lens included: { x, y } in 0..1 from the top left, z < 0 when behind. For marks the HUD puts on things.
+  project(p, out = {}) {
+    const v = this.v3.set(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2]).applyMatrix4(this.camera.matrixWorldInverse), tx = Math.tan(this.camera.fov * Math.PI / 360) * this.w / this.h, k = this.barrel(); let x = v.x / Math.abs(v.z) / tx, y = v.y / Math.abs(v.z) / tx; const R = Math.hypot(x, y); let r = R; for (let i = 0; i < 6; i++) r = R * (1 + k) / (1 + k * r * r); const s = R > 1e-6 ? r / R : 1;
+    out.x = .5 + .5 * x * s; out.y = .5 - .5 * y * s * this.w / this.h; out.z = -v.z; return out;
+  }
+  barrel() { return .24 * this.fx.fpv; }
+
+  writeFrame(dt, t) {
+    const { frame: F, camera: C, look: L, sun: S, fx, W, H } = this, gl = this.gl, k = this.barrel(), asp = this.h / this.w, over = (1 + k * (1 + asp * asp)) / (1 + k); this.over = over; C.updateMatrixWorld();
+    const ty = this.ty = Math.tan(C.fov * Math.PI / 360) * over, tx = this.tx = ty / asp, n = this.n, e = C.matrixWorld.elements, near = C.near, far = Math.max(C.far, 600), M = this.proj.elements;
+    const eye = this.eye; if (Math.hypot(eye[0] - e[12], eye[1] - e[13], eye[2] - e[14]) > 6) this.fresh = true; this.eye0[0] = eye[0]; this.eye0[1] = eye[1]; this.eye0[2] = eye[2]; eye[0] = e[12]; eye[1] = e[13]; eye[2] = e[14];
+    this.prev.copy(this.vpn); const o = this.old ||= [1, 1, 1, 1]; o[0] = this.uvx || 1; o[1] = this.uvy || 1; o[2] = this.lw || this.rw; o[3] = this.lh || this.rh; this.uvx = this.rw / W; this.uvy = this.rh / H; this.lw = this.rw; this.lh = this.rh;
+    M.fill(0); M[0] = 1 / tx; M[5] = 1 / ty; M[10] = -(far + near) / (far - near); M[11] = -1; M[14] = -2 * far * near / (far - near); this.vpn.multiplyMatrices(this.proj, C.matrixWorldInverse);
+    const j = n % 16 + 1; this.jit[0] = halton(j, 2) - .5; this.jit[1] = halton(j, 3) - .5; M[8] = -2 * this.jit[0] / this.rw; M[9] = -2 * this.jit[1] / this.rh; this.vp.multiplyMatrices(this.proj, C.matrixWorldInverse); this.inv.copy(this.vp).invert(); if (this.fresh) { this.prev.copy(this.vpn); this.eye0[0] = eye[0]; this.eye0[1] = eye[1]; this.eye0[2] = eye[2]; }
+    F.set(this.vp.elements, 0); F.set(this.vpn.elements, 16); F.set(this.prev.elements, 32); F.set(this.inv.elements, 48); let i = 64; const put = (a, b, c, d) => { F[i++] = a; F[i++] = b; F[i++] = c; F[i++] = d; };
+    put(eye[0], eye[1], eye[2], t % 3600); put(this.eye0[0], this.eye0[1], this.eye0[2], n % 64); put(SUN[0], SUN[1], SUN[2], 1 / S.size); put(L.sun[0], L.sun[1], L.sun[2], L.sunMist); put(L.sky[0], L.sky[1], L.sky[2], L.leak);
+    const m = S.map || [1, 1, 0, 0], my = S.mapY || [0, 1, 0, 0], vo = S.volO || [0, 0, 0], vs = S.volS || [1, 1, 1]; put(m[0], m[1], m[2], m[3]); put(my[0], my[1], my[2], my[3]); this.reach = Math.min(QUALITY[this.quality].far + Math.max(0, eye[1] - 24) * 3, 175); put(vo[0], vo[1], vo[2], this.reach); put(vs[0], vs[1], vs[2], this.flashes.n);
+    put(this.rw, this.rh, 1 / this.rw, 1 / this.rh); put(this.uvx, this.uvy, this.world ? this.world.waterY : -1e3, dt); put(HALF, eye[0] < 0 ? -1 : 1, eye[2] < 0 ? -1 : 1, 85); put(L.fog, 1 / L.fogH, this.world ? this.world.waterY : 0, L.fogAll); put(tx, ty, L.wind, QUALITY[this.quality].detail);
+    put(L.mistAll, L.mistSky, L.mistSun, L.shade); put(...o); put(e[0] * tx, e[1] * tx, e[2] * tx, 0); put(e[4] * ty, e[5] * ty, e[6] * ty, 0); put(-e[8], -e[9], -e[10], 0);
+    const sh = this.assets?.SH; for (let q = 0; q < 9; q++) sh ? put(sh[q][0], sh[q][1], sh[q][2], 0) : put(q ? 0 : 1, q ? 0 : 1, q ? 0 : 1, 0);
+    let b = 0; for (const c of this.scene.children) { const r = c.userData.shadow; if (r && c.visible && b < 4) { const p = c.matrixWorld.elements; put(c.position.x, c.position.y, c.position.z, r); b++; } } for (; b < 4; b++) put(0, 0, 0, 0);
+    const fl = this.flashes.data; for (let q = 0; q < fl.length; q++) F[i++] = fl[q]; const k0 = this.shock; put(k0[0], k0[1], k0[2], k0[3]);
+    const mv = this.mover, mn = mv.now.elements, mw = mv.was.elements; if (this.fresh || Math.abs(mn[12] - mw[12]) + Math.abs(mn[13] - mw[13]) + Math.abs(mn[14] - mw[14]) > 4) mv.was.copy(mv.now); mv.by.multiplyMatrices(mv.was, mv.t.copy(mv.now).invert()); mv.was.copy(mv.now);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, this.uFrame.id); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F);
+  }
+
+  render(dt = 0, t = 0) {
+    const t0 = performance.now(), { g, gl, t: T, f: B, p, clock, sun: S, assets: A, fx, look: L } = this; if (!this.world || this.busy) return; clock.poll(); if (clock.ms) this.stats.gpuMs = +clock.ms.toFixed(2); this.govern(); const fresh = this.fresh, q = QUALITY[this.quality]; this.writeFrame(dt, t); const w = this.rw, h = this.rh, n = this.n;
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.colorMask(true, true, true, true); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.CULL_FACE); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    if (!clock.each) clock.start('frame');
+    g.bind(B.gbuf, w, h); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.forest.draw(this.eye, this.vpn.elements, this.reach, clock);
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
+    clock.mark('ao'); g.bind(B.lin, w / 2, h / 2); g.use(p.lin); g.tex('tDepth', T.depth); g.full(); g.bind(B.ao, w / 2, h / 2); g.use(p.ao); g.tex('tLin', T.lin); g.tex('tNrm', T.nrm); g.full(); g.bind(B.ao2, w / 2, h / 2); g.use(p.aoBlur); g.tex('tLin', T.lin); g.tex('tAO', T.ao); g.full();
+    clock.mark('mist'); const c = n & 1; g.bind(B.air[2], w / 4, h / 4); g.use(p.march); g.tex('tLin', T.lin); g.tex('tNoise', A.noise); S.bindLight(A.env); g.full();
+    g.use(p.airBlur); g.bind(B.air[3], w / 4, h / 4); g.tex('tAir', T.air[2]); g.tex('tOld', T.air[1 - c]); g.f2('uDir', 1, 0); g.f1('uKeep', 0); g.full(); g.bind(B.air[c], w / 4, h / 4); g.tex('tAir', T.air[3]); g.f2('uDir', 0, 1); g.f1('uKeep', fresh ? 0 : .86); g.full(); const air = T.air[c];
+    clock.mark('light'); g.bind(B.hdr, w, h); g.use(p.light); g.tex('tAlb', T.alb); g.tex('tNrm', T.nrm); g.tex('tDepth', T.depth); g.tex('tAO', T.ao2); g.tex('tAir', air); g.tex('tPrev', T.hist[1 - c]); g.tex('tNoise', A.noise); S.bindLight(A.env); g.full();
+    if (this.flashes.n) { clock.mark('flashes'); this.drawFlashes(); }
+    clock.mark('guests'); if (this.scene.children.length) this.drawGuests(air);
+    if (q.motes) { g.bind(B.hdrz, w, h); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); g.use(p.mote); S.bindLight(A.env); gl.bindVertexArray(g.empty); gl.drawArrays(gl.POINTS, 0, q.motes); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); }
+    clock.mark('taa'); g.bind(B.hist[c], w, h); g.use(p.taa); this.moveBy(); g.tex('tCol', T.hdr); g.tex('tDepth', T.depth); g.tex('tOld', T.hist[1 - c]); g.f4('uJit', this.jit[0], this.jit[1], fresh ? 1 : 0, 0); g.full();
+    clock.mark('motion blur'); const shut = fresh || dt <= 0 ? 0 : .5 * fx.blur * Math.min(1.5, 1 / 60 / dt); if (shut) { g.bind(B.smear, w / 2, h / 2); g.use(p.smear); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tLin', T.lin); g.f4('uShut', shut, 0, 0, 0); g.full(); }
+    g.bind(B.blur, w, h); g.use(p.blur); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tDepth', T.depth); g.tex('tSmear', T.smear); g.f4('uShut', shut, 0, 0, 0); g.full();
+    if (this.fence.on || this.sparks.nBits || this.sparks.nPuffs) { clock.mark('fight'); this.fence.draw(this, T, B); this.sparks.draw(this, T, B, air); }
+    clock.mark('glow'); g.use(p.down); let src = T.blur; T.glow.forEach((x, i) => { g.bind(B.glow[i], x.w, x.h); g.tex('tCol', src); g.f4('uStep', 1 / src.w, 1 / src.h, i ? 0 : 1, 0); g.full(); src = x; });
+    g.use(p.up); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ZERO); src = T.glow[5]; for (let i = 4; i >= 0; i--) { const x = T.glowUp[i]; g.bind(B.glowUp[i], x.w, x.h); gl.disable(gl.BLEND); g.tex('tCol', T.glow[i]); g.f4('uStep', 0, 0, .45, 0); g.full(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); g.tex('tCol', src); g.f4('uStep', 1 / src.w, 1 / src.h, .75, 0); g.full(); src = x; } gl.disable(gl.BLEND);
+    g.bind(B.ev[c], 1, 1); g.use(p.meter); g.tex('tCol', T.glow[3]); g.tex('tOld', T.ev[1 - c]); g.f4('uAdapt', fresh ? 1 : 1 - Math.exp(-dt * 1.1), L.key, L.evLo, L.evHi); g.full();
+    clock.mark('lens'); g.bind(null, this.w, this.h); g.use(p.lens); g.tex('tCol', T.blur); g.tex('tGlow', T.glowUp[0]); g.tex('tWide', T.glowUp[3]); g.tex('tEV', T.ev[c]); g.tex('tNoise', A.noise); g.f4('uLens', this.barrel(), this.over, fx.noise, fx.static); g.f4('uLook', fx.fpv, t % 97 + .017, L.contrast, L.colour); g.f4('uOut', this.w, this.h, this.h / this.w, 0); g.full();
+    clock.stop(); this.n++; this.fresh = false; const st = this.stats, F = this.forest; st.tris = Math.round(F.tris); st.calls = F.calls; st.cpuMs = st.cpuMs ? st.cpuMs + (performance.now() - t0 - st.cpuMs) * .1 : performance.now() - t0;
+  }
+  // safety net: if the card can't keep up draw fewer pixels, slowly and never in steps you'd see
+  govern() { const c = this.clock, q = QUALITY[this.quality]; if (!this.auto || c.each || !c.ms || ++this.seedN % 12) return; if (c.ms > q.target * 1.07) this.setScale(this.scale * .97); else if (c.ms < q.target * .86 && this.scale < 1) this.setScale(this.scale * 1.02); }
+
+  moveBy() { this.gl.uniformMatrix4fv(this.g.P.u.uMove, false, this.mover.by.elements); }
+  drawFlashes() {
+    const { g, gl, t: T, f: B, p, flashes: F } = this; g.bind(B.hdr, this.rw, this.rh); g.use(p.flash); g.tex('tAlb', T.alb); g.tex('tNrm', T.nrm); g.tex('tDepth', T.depth); g.tex('tAO', T.ao2); g.tex('tLin', T.lin); g.tex('tNoise', this.assets.noise); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); gl.colorMask(true, true, true, false); gl.enable(gl.SCISSOR_TEST);
+    for (let i = 0; i < F.n; i++) { const D = F.data, o = i * 8, b = flashBox(this, D[o], D[o + 1], D[o + 2], D[o + 3]); if (!b) continue; gl.scissor(b[0], b[1], b[2], b[3]); g.f4('uL', D[o], D[o + 1], D[o + 2], D[o + 3]); g.f4('uC', D[o + 4], D[o + 5], D[o + 6], D[o + 7]); g.f4('uK', FLASH.mist * F.mist[i], FLASH.bounce, F.shadow[i], 0); g.full(); }
+    gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true);
+  }
+
+  // ---- guests
+  drawGuests(air) {
+    const { renderer: r, guestCam: G, camera: C, gl, g } = this; for (let i = 0; i < 16; i++) gl.bindSampler(i, null); if (this.guestU) { this.fake.tAir.tex = air; this.props(this.fake.tAir).__webglTexture = air.id; this.guestU.tAir.value = this.fake.tAir; }
+    G.matrixWorld.copy(C.matrixWorld); G.matrixWorldInverse.copy(C.matrixWorldInverse); G.projectionMatrix.copy(this.proj); G.projectionMatrixInverse.copy(this.proj).invert(); G.layers.mask = C.layers.mask;
+    r.resetState(); this.rt.viewport.set(0, 0, this.rw, this.rh); this.rt.scissorTest = false; r.setRenderTarget(this.rt); r.render(this.scene, G); r.setRenderTarget(null); gl.bindBufferBase(gl.UNIFORM_BUFFER, this.uFrame.b, this.uFrame.id); gl.bindBufferBase(gl.UNIFORM_BUFFER, this.forest.uDraw.b, this.forest.uDraw.id); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true); gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
+  props(t) { return this.renderer.properties.get(t); }
+  shareTextures() { const S = this.sun; if (!S.sky || !this.assets) return; const set = (k, t, C = THREE.Texture) => { const f = this.fake[k] ||= new C(); this.props(f).__webglTexture = t.id; this.props(f).__webglInit = true; this.guestU[k].value = f; }; set('tSun', S.tex); set('tSky', S.sky, THREE.Data3DTexture); set('tSunny', S.sunny, THREE.Data3DTexture); set('tEnv', this.assets.env); set('tNoise', this.assets.noise); set('tAir', this.t.air[0]); for (const f of Object.values(this.fake)) f.version = 0; }
+  // a material for things that must sit in the jungle's light, shadow and mist. Takes: color, map, normalMap, roughnessMap (G rough, B metal), emissiveMap, emissive, emissiveIntensity, roughness, metalness, opacity,
+  // transparent, alphaTest, side, vertexColors, depthWrite, blending; attached: true for the quad you fly (it moves with the camera, so it gets no motion blur); moves: true for the one guest whose place is in
+  // stage.mover.now. glsl: { vhead, vshape, vbody, head, body }, uniforms: { name: { value } }: a few lines of its own (see the marks in light.js).
+  material(o = {}) {
+    if (!this.guestU) { this.guestU = {}; this.fake = {}; for (const k of ['tSun', 'tSky', 'tSunny', 'tEnv', 'tAir', 'tNoise']) this.guestU[k] = { value: null }; if (this.assets && this.sun.sky) this.shareTextures(); }
+    const col = new THREE.Color(o.color ?? 0xffffff), glow = new THREE.Color(o.emissive ?? 0).multiplyScalar(o.emissiveIntensity ?? 1), defines = { GUEST: 1, STILL: o.attached ? '0.' : o.moves ? '.75' : '1.' }, X = o.glsl || {}, fill = (s, a, b, c) => s.replace('//@head', () => a || '').replace('//@body', () => b || '').replace('//@shape', () => c || '');
+    if (o.map) defines.HAS_MAP = 1; if (o.normalMap) defines.HAS_NORMAL = 1; if (o.roughnessMap) defines.HAS_ROUGH = 1; if (o.emissiveMap) defines.HAS_GLOW = 1; if (o.alphaTest) defines.CUT = o.alphaTest.toFixed(3); if (o.transparent) defines.SEE_THROUGH = 1;
+    const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: fill(guestVS, X.vhead, X.vbody, X.vshape), fragmentShader: fill(guestFS, X.head, X.body), defines, uniforms: { ...o.uniforms, ...this.guestU, uColour: { value: col }, uGlow: { value: glow }, uPBR: { value: new THREE.Vector4(o.roughness ?? .6, o.metalness ?? 0, o.opacity ?? 1, 0) }, tMap: { value: o.map || null }, tNormal: { value: o.normalMap || null }, tRough: { value: o.roughnessMap || null }, tGlow: { value: o.emissiveMap || null } },
+      transparent: !!o.transparent, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vertexColors, depthWrite: o.depthWrite ?? !o.transparent, blending: o.blending ?? THREE.NormalBlending }); m.color = col; m.emissive = glow; return m;
+  }
+  async profile(n = 40, each = () => {}) { const c = this.clock; c.each = true; c.sum = {}; const auto = this.auto; this.auto = false; for (let i = 0; i < n; i++) { each(i); this.render(1 / 60, 5 + i / 60); await new Promise(r => requestAnimationFrame(r)); } for (let i = 0; i < 20 && c.open.length; i++) { await new Promise(r => setTimeout(r, 20)); c.poll(); } c.each = false; this.auto = auto; return Object.fromEntries(Object.entries(c.sum).map(([k, v]) => [k, +(v[0] / v[1]).toFixed(2)])); }
+}

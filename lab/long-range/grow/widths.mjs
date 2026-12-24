@@ -1,0 +1,6 @@
+// how the cost goes with the width: node widths.mjs REACH WIDE
+import fs from 'node:fs';
+globalThis.GROW_REACH = +process.argv[2]; globalThis.GROW_WIDE = +process.argv[3]; const { Grower, L, bytes } = await import('./js/grow/piece.js');
+const A = JSON.parse(fs.readFileSync('/home/gregory/canopy/assets/assets.json')), G = new Grower({ seed: 7, meshes: A.meshes, surfaces: A.surfaces }), temp = () => (+fs.readFileSync('/sys/class/thermal/thermal_zone1/temp') / 1000).toFixed(0) + ' C';
+let ms = 0, n = 0, tris = 0, mb = 0, items = 0, t = {}; const t0 = temp(); for (let k = 3; k < 11; k++) { G.t = {}; const a = performance.now(), p = G.finish(k), d = performance.now() - a; G.forget(k - 1, k + 9); if (k < 5) continue; n++; ms += d; tris += p.stats.tris; items += p.stats.items; mb += Object.values(bytes(p)).reduce((x, y) => x + y, 0) / 1e6; for (const q in G.t) t[q] = (t[q] || 0) + G.t[q]; }
+const f = 100 / L / n; console.log(`near to ${process.argv[2]} m, grown to ${process.argv[3]} m each side: ${(ms * f).toFixed(0)} ms, ${(tris * f / 1000).toFixed(0)}k triangles, ${(items * f).toFixed(0)} items, ${(mb * f).toFixed(1)} MB per 100 m;`, Object.entries(t).map(([a, v]) => a + ' ' + (v * f).toFixed(0)).join(', '), t0, temp());

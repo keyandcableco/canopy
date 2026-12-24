@@ -1,0 +1,13 @@
+// today's jungle: time per stage, sizes of everything it hands over, near against far
+import fs from 'node:fs';
+const R = '/home/gregory/canopy/', { growJungle } = await import(R + 'js/grow/index.js'), A = JSON.parse(fs.readFileSync(R + 'assets/assets.json'));
+const temp = () => (+fs.readFileSync('/sys/class/thermal/thermal_zone1/temp') / 1000).toFixed(0) + ' C';
+let J; for (let i = 0; i < 4; i++) { const t = performance.now(); J = growJungle({ seed: 7 + i, meshes: A.meshes, surfaces: A.surfaces, debug: true }); console.log('seed', 7 + i, (performance.now() - t).toFixed(0), 'ms', JSON.stringify(J.stats.times), temp()); }
+J = growJungle({ seed: 7, meshes: A.meshes, surfaces: A.surfaces, debug: true });
+const mb = n => (n / 1e6).toFixed(1); let bark = 0, inTri = 0, tri = 0; for (const b of J.bark) { bark += b.pos.byteLength + b.nor.byteLength + b.uv.byteLength + b.col.byteLength + b.idx.byteLength; for (let i = 0; i < b.idx.length; i += 3) { const k = b.idx[i] * 3; tri++; if (Math.hypot(b.pos[k], b.pos[k + 2]) < 98) inTri++; } }
+let items = 0, n = 0, inN = 0; const per = {}; for (const [k, a] of Object.entries(J.items)) { items += a.byteLength; n += a.length / 10; const g = A.meshes[k].group; per[g] = per[g] || [0, 0]; for (let i = 0; i < a.length; i += 10) { const q = Math.hypot(a[i], a[i + 2]) < 98 ? 0 : 1; per[g][q]++; if (!q) inN++; } }
+console.log('bark MB', mb(bark), 'packed at 28 B a corner', mb(J.stats.verts * 28 + tri * 12), 'tris', tri, 'verts', J.stats.verts, 'inside 98 m', inTri);
+console.log('items', n, 'MB', mb(items), 'inside 98 m', inN, JSON.stringify(per)); console.log('ground MB', mb(J.ground.h.byteLength + J.ground.mix.byteLength), 'sky', J.sky.n, mb(J.sky.v.byteLength), 'keep MB', mb(J.debug.plan.keep.v.byteLength));
+let refs = 0; for (const c of J.solids.grid.values()) refs += c.length; const kinds = {}; for (const s of new Set([...J.solids.grid.values()].flat())) { const k = 't' + s.t + ' ' + (s.what || s.mat); kinds[k] = (kinds[k] || 0) + 1; } console.log('solids', J.solids.n, 'grid cells', J.solids.grid.size, 'refs', refs, JSON.stringify(kinds));
+const T = J.debug.plan.trees, c = {}; for (const t of T) { const k = t.kind + (Math.hypot(t.x, t.z) < 98 ? ' in' : ' out') + (t.of ? ' host' : ''); c[k] = (c[k] || 0) + 1; } console.log('trees', JSON.stringify(c), 'leaves', J.debug.grove.leaves.length, 'perch', J.debug.skin.perch.length, 'wood', J.debug.skin.wood.length / 7, 'anchors', J.debug.grove.anchors.length);
+console.log('trisBy', JSON.stringify(J.stats.trisBy), 'relief', J.stats.relief, 'sunlit', J.stats.sunlit); console.log('route lengths', J.routes.map(P => P.reduce((a, p, i) => a + Math.hypot(...p.map((v, j) => v - P[(i + 1) % P.length][j])), 0).toFixed(0)), 'windows', J.windows.length);

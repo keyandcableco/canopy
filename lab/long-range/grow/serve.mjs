@@ -1,0 +1,3 @@
+// hands the scratch modules to the hidden browser's page (other origin, so with the header that allows it). Local only.
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const ROOT = '/tmp/claude-1000/s/775015368456/scratchpad/lr/grow'; http.createServer((q, r) => { const f = path.normalize(path.join(ROOT, new URL(q.url, 'http://x').pathname)); if (!f.startsWith(ROOT + '/') || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': 'text/javascript', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }); fs.createReadStream(f).pipe(r); }).listen(8917, '127.0.0.1', () => console.log('pid', process.pid));
