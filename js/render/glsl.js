@@ -1,6 +1,7 @@
 // Canopy — js/render/glsl.js: the shader text every pass shares: the frame's numbers, small tools, the mist, and one light for everything (bark, ground, leaves, water
 // and the guests that the fly part adds), so nothing looks pasted in.
-export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4;      // size of the block below, in vec4
+export const FLASHES = 6;
+export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1;      // size of the block below, in vec4
 export const FRAME = /* glsl */`
 layout(std140) uniform Frame {
   mat4 uVP, uVPn, uPrevVP, uInvVP;      // with TAA jitter, without, last frame's without, inverse of the first
@@ -11,7 +12,7 @@ layout(std140) uniform Frame {
   vec4 uSkyE;      // light of the open sky rgb, light that seeps through the canopy
   vec4 uMap;       // sun map: uv per metre x, z, offset x, z
   vec4 uMapY;      // sun map: lowest y, 1 / its height, sun x/y, sun z/y
-  vec4 uVolO, uVolS;      // sky volume: origin, 1 / extent; uVolO.w: how far the forest is drawn
+  vec4 uVolO, uVolS;      // sky volume: origin, 1 / extent; uVolO.w: how far the forest is drawn; uVolS.w: how many flashes there are now
   vec4 uRes;       // drawn size in pixels, 1 / that
   vec4 uUV;        // drawn part of the textures x, y; water level; seconds since the last frame
   vec4 uEdge;      // half size of the grown square, side of the camera x, z; how far mist is marched
@@ -22,6 +23,8 @@ layout(std140) uniform Frame {
   vec4 uRX, uRY, uRZ;      // the view in world space: right and up at the edge of the picture, straight ahead
   vec4 uSH[9];     // the forest photo's light as spherical harmonics, average 1
   vec4 uBlob[4];   // soft shadows of guests: centre, radius
+  vec4 uFlash[12]; // short-lived lights (a fight): place, how far they reach | light at one metre rgb, how wide the source is
+  vec4 uShock;     // a burst that shakes the leaves: centre, how far its front has got (0 = none)
 };
 #define PI 3.14159265
 `;
@@ -96,6 +99,15 @@ vec3 ambient(Sky s, vec3 n, float ao) {
   return (sky + leak + s.bounce * (.62 - .38 * n.y)) * ao;
 }
 float ggx(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d); }
+// a short-lived light on a surface: inverse square, brought down to nothing where its reach ends, so it can be cut off there
+float flashFall(float d2, float reach, float wide) { return max(0., 1. / (d2 + wide * wide) - 1. / (reach * reach + wide * wide)); }
+vec3 flashOn(vec3 p, vec3 n, vec3 v, vec3 alb, float rough, float trans, float metal, vec4 L, vec4 C) {
+  vec3 l = L.xyz - p; float d2 = dot(l, l); if (d2 > L.w * L.w) return vec3(0.); float d = sqrt(d2 + 1e-5); l /= d; float nl = dot(n, l), nv = max(dot(n, v), .05), up = max(0., (nl + .12) / 1.12), a = min(1., max(rough * rough, .02) + C.w * .4 / (d + .2));
+  vec3 h = normalize(l + v), f0 = mix(vec3(.04), alb, metal), F = f0 + (1. - f0) * pow(1. - max(dot(l, h), 0.), 5.); float k = (rough + 1.) * (rough + 1.) / 8.;
+  vec3 c = alb * (1. - metal) * up * (1. - .35 * trans) + pow(alb, vec3(.72)) * vec3(1.05, 1., .32) * trans * max(-nl, 0.) * .9; if (nl > 0.) c += F * min(ggx(max(dot(n, h), 0.), a) * .25 / ((nl * (1. - k) + k) * (nv * (1. - k) + k)), 12.) * nl;
+  return c * C.rgb * flashFall(d2, L.w, C.w);
+}
+vec3 flashes(vec3 p, vec3 n, vec3 v, vec3 alb, float rough, float metal) { vec3 c = vec3(0.); for (int i = 0; i < int(uVolS.w); i++) c += flashOn(p, n, v, alb, rough, 0., metal, uFlash[i * 2], uFlash[i * 2 + 1]); return c; }
 // one surface, lit. trans: how much light comes through (thin leaves), metal: only guests use it
 vec3 lit(vec3 p, vec3 n, vec3 v, vec3 alb, float ao, float rough, float trans, float metal, float jit, int taps) {
   vec3 L = uSun.xyz, q = fold(p); float nl = dot(n, L), nv = max(dot(n, v), .02), a = max(rough * rough, .012);

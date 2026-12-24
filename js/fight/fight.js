@@ -13,9 +13,9 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, R2D = 180 / Math.PI, D2R =
 
 // everything that sets how a fight feels. Metres, seconds, degrees; hull is out of 100
 export const RULES = {
-  gun: { rate: 14, speed: 95, life: 0.75, hurt: 4, spread: 0.5, heat: 0.026, cool: 0.34, jam: 2.1, slew: 260, range: 60 },      // heat: per round (1 = too hot); cool: per second; jam: seconds shut after overheating
-  swivel: { side: 9, easy: 34, level: 22, acro: 10 },      // how far the guns turn after a target: sideways, and up or down in each flight mode (in Easy the nose cannot be raised)
-  missile: { stock: 1, max: 3, cone: 20, range: 65, lock: 1.1, turn: 170, r: 0.28, fuse: 0.8, blast: 2.4, hurt: 55, life: 9, arm: 0.35 },
+  gun: { rate: 12, speed: 72, life: 0.75, hurt: 1.6, spread: 0.6, heat: 0.042, cool: 0.34, jam: 2.1, slew: 260, range: 42 },      // heat: per round (1 = too hot); cool: per second; jam: seconds shut after overheating
+  swivel: { side: 7, easy: 34, level: 22, acro: 10 },      // how far the guns turn after a target: sideways, and up or down in each flight mode (in Easy the nose cannot be raised)
+  missile: { stock: 1, max: 3, cone: 20, range: 65, lock: 1.1, turn: 170, r: 0.28, fuse: 0.8, blast: 2.4, hurt: 36, life: 9, arm: 0.35 },
   window: { hull: 25, again: 20 },      // what threading one is worth in a fight, and seconds until the same one gives again
   guard: 2.2,                           // seconds after coming back when nothing hurts
   credit: 4,                            // crash this soon after a hit and it counts as shot down
@@ -23,9 +23,9 @@ export const RULES = {
 };
 // pace: how fast it flies beside you. aim: degrees it shoots wide. react: seconds before it answers what you do. hurt: how much of a hit's harm it does. missile: metres a second. gap: seconds between its missiles at least
 export const RIVALS = [
-  { id: 'rookie', name: 'Rookie', note: 'Slow to react, shoots wide', pace: 0.85, aim: 3.6, react: 0.8, hurt: 0.6, missile: 10.5, gap: 26, burst: 0.7 },
-  { id: 'veteran', name: 'Veteran', note: 'Gets behind you if you let it', pace: 1.02, aim: 2.3, react: 0.45, hurt: 0.85, missile: 12.5, gap: 17, burst: 0.9 },
-  { id: 'ace', name: 'Ace', note: 'Uses the trees better than you do', pace: 1.16, aim: 1.5, react: 0.25, hurt: 1, missile: 14.5, gap: 12, burst: 1.1 }
+  { id: 'rookie', name: 'Rookie', note: 'Slow to react, shoots wide', pace: 0.85, aim: 1.8, react: 0.6, hurt: 5, missile: 8.5, gap: 22, burst: 2 },
+  { id: 'veteran', name: 'Veteran', note: 'Gets behind you if you let it', pace: 1.02, aim: 1.3, react: 0.4, hurt: 4.8, missile: 10, gap: 16, burst: 2.2 },
+  { id: 'ace', name: 'Ace', note: 'Uses the trees better than you do', pace: 1.16, aim: 1.1, react: 0.25, hurt: 3.1, missile: 12, gap: 12, burst: 2.4 }
 ];
 export const DAMAGE = [{ id: 'parts', name: 'Parts break', note: 'Hits chip propellers, the video, the battery and the gun' }, { id: 'bar', name: 'Health bar', note: 'Hits only cost health. It flies the same to the end' }];
 export const GOALS = [3, 5, 10];
@@ -87,7 +87,7 @@ export class Fight {
     f.lead = f.lead || [0, 0, 0]; for (let i = 0; i < 3; i++) f.lead[i] = B[i];
     // how far off the target is, sideways and up, seen from where it points
     const hx = Math.atan2(-f.aim[0], -f.aim[2]), side = Math.abs(turn(Math.atan2(-B[0], -B[2]) - hx)) * R2D * Math.sqrt(Math.max(0.02, 1 - B[1] * B[1])), up = Math.abs(Math.asin(clamp(B[1], -1, 1)) - Math.asin(clamp(f.aim[1], -1, 1))) * R2D, off = Math.acos(clamp(B[0] * f.aim[0] + B[1] * f.aim[1] + B[2] * f.aim[2], -1, 1)) * R2D, W = RULES.swivel;
-    const reach = free ? off < Math.atan((o.r + 0.12) / Math.max(1, f.dist)) * R2D + 0.4 : mode === 'acro' ? off < W.acro : side < W.side && up < W[mode]; f.off = off; f.track = reach && f.sees && f.dist < G.range && this.fair(o); const w = f.track && !free ? B : f.aim, c = clamp(f.gun[0] * w[0] + f.gun[1] * w[1] + f.gun[2] * w[2], -1, 1), ang = Math.acos(c) * R2D, k = ang < 0.01 ? 1 : Math.min(1, G.slew * d / ang); for (let i = 0; i < 3; i++) f.gun[i] += (w[i] - f.gun[i]) * k; const g = Math.hypot(f.gun[0], f.gun[1], f.gun[2]) || 1; for (let i = 0; i < 3; i++) f.gun[i] /= g;
+    const reach = free ? off < Math.atan((o.r + 0.12) / Math.max(1, f.dist)) * R2D + 0.4 : mode === 'acro' ? off < W.acro : side < W.side && up < W[mode]; f.off = off; f.track = reach && f.sees && f.dist < G.range && this.fair(o); const w = f.track && !free ? B : f.aim, c = clamp(f.gun[0] * w[0] + f.gun[1] * w[1] + f.gun[2] * w[2], -1, 1), ang = Math.acos(c) * R2D, k = ang < 0.01 || ang > 100 ? 1 : Math.min(1, G.slew * d / ang); for (let i = 0; i < 3; i++) f.gun[i] += (w[i] - f.gun[i]) * k; const g = Math.hypot(f.gun[0], f.gun[1], f.gun[2]) || 1; for (let i = 0; i < 3; i++) f.gun[i] /= g;
     // the missile's eye: wider, but it takes a moment
     const M = RULES.missile, see = !free && side < M.cone && up < (mode === 'easy' ? 40 : 28) && f.sees && f.dist < M.range && f.dist > 4 && f.flying && this.fair(o) && f.missiles > 0, was = f.locked, had = f.lock; f.lock = clamp(f.lock + (see ? d / (M.lock * (f.me ? 1 : 1 + this.rival.react)) : -d * 1.6), 0, 1); f.locked = f.lock >= 1; f.lockT = f.locked ? (f.lockT || 0) + d : 0;
     if (f.locked !== was) this.say({ is: f.locked ? 'locked' : 'unlocked', who: f }); else if (had === 0 && f.lock > 0) this.say({ is: 'locking', who: f });
@@ -99,7 +99,7 @@ export class Fight {
     if (!f.me) { f.charge = clamp(f.charge + (guns && f.jam <= 0 ? d / 0.42 : -d * 3), 0, 1); if (f.charge < 1) guns = false; }      // its eye swells before it shoots, so you can see it coming
     if (guns && f.jam <= 0) {
       f.firing = true; if (f.cool <= 0) {
-        f.cool = 1 / G.rate * (f.me ? 1 : 1.5); f.shots++; f.heat += G.heat * worn; const b = this.spare.pop() || { p: [0, 0, 0], v: [0, 0, 0], o: [0, 0, 0] }, s = (f.me ? G.spread : L.aim) * D2R; b.by = f; b.age = 0; b.id = this.shotN = (this.shotN || 0) + 1; f.side = -(f.side || 1); qrot(f.quad.q, [f.side * f.r * 0.45, -0.04, -0.08], A);
+        f.cool = Math.max(f.cool, -d) + 1 / G.rate * (f.me ? 1 : 1.5); f.shots++; f.heat += G.heat * worn; const b = this.spare.pop() || { p: [0, 0, 0], v: [0, 0, 0], o: [0, 0, 0] }, s = (f.me ? G.spread : L.aim) * D2R; b.by = f; b.age = 0; b.id = this.shotN = (this.shotN || 0) + 1; f.side = -(f.side || 1); qrot(f.quad.q, [f.side * f.r * 0.45, -0.04, -0.08], A);
         let l = 0; for (let i = 0; i < 3; i++) { b.o[i] = b.p[i] = f.p[i] + A[i]; b.v[i] = f.p[i] + f.gun[i] * Math.max(8, f.dist) - b.p[i]; l += b.v[i] ** 2; } l = Math.sqrt(l); for (let i = 0; i < 3; i++) b.v[i] = (b.v[i] / l + (this.rnd() + this.rnd() - 1) * s * 1.4) * G.speed; this.rounds.push(b); this.say({ is: 'round', who: f, b });
         if (f.heat >= 1) { f.heat = 1; f.jam = G.jam; this.say({ is: 'jam', who: f }); }
       }
@@ -133,7 +133,7 @@ export class Fight {
   }
   // is there room for a ball of radius r all the way from a to b
   wide(a, b, r) { const d = dist(a, b); if (!this.clear(a, b)) return false; const n = Math.min(24, Math.ceil(d / 0.7)); for (let i = 1; i < n; i++) { const k = i / n, x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, z = a[2] + (b[2] - a[2]) * k; if (y - r < this.J.height(x, z)) return false; this.S.near(x, y, z, r, NEAR); for (const s of NEAR) if (s.mat !== 'leaf' && !s.off && Solids.push(s, x, y, z, r, N) > 0) return false; } return true; }
-  boom(m, why) { const M = RULES.missile; m.dead = true; this.say({ is: 'boom', who: m.by, m, why, p: [...m.p] }); const o = m.at, d = dist(m.p, o.p) - o.r; if (why !== 'window' && d < M.blast) this.hurt(o, M.hurt * clamp(1.25 - d / M.blast, 0, 1) * (m.by.me ? 1 : 0.6 + 0.4 * this.rival.hurt), m.p, m.by, 'missile'); if (why !== 'hit' && !m.rocket) o.dodged++; }
+  boom(m, why) { const M = RULES.missile; m.dead = true; this.say({ is: 'boom', who: m.by, m, why, p: [...m.p] }); const o = m.at, d = dist(m.p, o.p) - o.r; if (why !== 'window' && d < M.blast) this.hurt(o, M.hurt * clamp(1.25 - d / M.blast, 0, 1) * (m.by.me ? 1 : 1.5), m.p, m.by, 'missile'); if (why !== 'hit' && !m.rocket) o.dodged++; }
 
   // a hit: at is where, in the world
   hurt(f, n, at, by, how) {

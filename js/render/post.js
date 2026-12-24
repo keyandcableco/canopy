@@ -3,7 +3,7 @@
 import { FRAME, TOOLS } from './glsl.js';
 
 export const taaFS = FRAME + TOOLS + /* glsl */`
-in vec2 vUV; uniform sampler2D tCol, tDepth, tOld; uniform vec4 uJit; out vec4 o;      // uJit: jitter in pixels, 1 = start afresh
+in vec2 vUV; uniform sampler2D tCol, tDepth, tOld; uniform vec4 uJit; uniform mat4 uMove; out vec4 o;      // uJit: jitter in pixels, 1 = start afresh
 vec3 Y(vec3 c) { return vec3(dot(c, vec3(.25, .5, .25)), dot(c, vec3(.5, 0., -.5)), dot(c, vec3(-.25, .5, -.25))); }
 vec3 R(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 vec3 sq(vec3 c) { return c / (1. + lum(c)); } vec3 un(vec3 c) { return c / max(1. - lum(c), .004); }
@@ -14,7 +14,8 @@ vec3 old(vec2 u) {      // Catmull-Rom in five reads: keeps the past sharp howev
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy), hi = ivec2(uRes.xy) - 1; vec3 s = vec3(0.), m1 = vec3(0.), m2 = vec3(0.); float w = 0., z = 1.; ivec2 zp = px; vec4 me = texelFetch(tCol, px, 0);
   for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { ivec2 q = clamp(px + ivec2(x, y), ivec2(0), hi); vec3 c = Y(sq(texelFetch(tCol, q, 0).rgb)); vec2 d = vec2(x, y) - uJit.xy; float k = exp(-2.1 * dot(d, d)); s += c * k; w += k; m1 += c; m2 += c * c; if ((x + y & 1) == 0) { float t = texelFetch(tDepth, q, 0).r; if (t < z) { z = t; zp = q; } } }
-  s /= w; m1 /= 9.; vec3 sd = sqrt(max(m2 / 9. - m1 * m1, 0.)); vec2 u = vUV, vel = vec2(0.); vec3 p = worldAt((vec2(zp) + .5) * uRes.zw, z); if (texelFetch(tCol, zp, 0).a > .5) { vec4 a = uVPn * vec4(p, 1.), b = uPrevVP * vec4(p, 1.); vel = (a.xy / a.w - b.xy / b.w) * .5; u -= vel; }
+  s /= w; m1 /= 9.; vec3 sd = sqrt(max(m2 / 9. - m1 * m1, 0.)); vec2 u = vUV, vel = vec2(0.); vec3 p = worldAt((vec2(zp) + .5) * uRes.zw, z); float own = texelFetch(tCol, zp, 0).a; if (own > .5) { vec4 a = uVPn * vec4(p, 1.), b = uPrevVP * (own < .95 ? uMove * vec4(p, 1.) : vec4(p, 1.));      // alpha: 0 rides with the camera, 1 stands in the world, between them the rival, which moves by uMove
+    vel = (a.xy / a.w - b.xy / b.w) * .5; u -= vel; }
   if (uJit.z > .5 || u.x < 0. || u.y < 0. || u.x > 1. || u.y > 1.) { o = vec4(un(R(s)), me.a); return; }
   vec3 h = Y(sq(old(u))), g = sd * 1.15 + .0006, d = h - m1, k = abs(d) / g; float far = max(k.x, max(k.y, k.z)); if (far > 1.) h = m1 + d / far;
   float v = length(vel * uRes.xy), a = mix(.065, .14, min(v / 24., 1.)); a = mix(a, a * .55, min(1., sd.x / (m1.x + .02) * .6) * (1. - min(v, 1.)));      // where detail is finer than pixels, look longer
@@ -23,14 +24,15 @@ void main() {
 
 // smear along the camera's own movement. Long smears are worked out at half size (nobody can see detail in them), short ones at full size, then laid together.
 const SPEED = /* glsl */`
-vec2 speedAt(vec3 p) { vec4 a = uVPn * vec4(p, 1.), b = uPrevVP * vec4(p, 1.); return b.w < .02 ? vec2(0.) : (a.xy / a.w - b.xy / b.w) * .5; }
+uniform mat4 uMove;
+vec2 speedAt(vec3 p, float own) { vec4 a = uVPn * vec4(p, 1.), b = uPrevVP * (own < .95 ? uMove * vec4(p, 1.) : vec4(p, 1.)); return b.w < .02 ? vec2(0.) : (a.xy / a.w - b.xy / b.w) * .5; }
 vec3 along(vec2 uv, float z) { vec2 s = uv * 2. - 1.; return uCam.xyz + (uRZ.xyz + uRX.xyz * s.x + uRY.xyz * s.y) * z; }`;
 export const smearFS = FRAME + TOOLS + SPEED + /* glsl */`
 in vec2 vUV; uniform sampler2D tCol, tLin; uniform vec4 uShut; out vec4 o;      // uShut.x: how much of the frame the shutter is open
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy), hi = ivec2(uRes.xy * .5) - 1; float z = texelFetch(tLin, px, 0).r, j = ignT(gl_FragCoord.xy), a0 = j * 6.283, zn = z; ivec2 q = px;      // near things smear over what is behind them: look round for one
   for (int i = 0; i < 4; i++) { float a = a0 + float(i) * 1.5708; ivec2 k = clamp(px + ivec2(vec2(cos(a), sin(a)) * 7.), ivec2(0), hi); float t = texelFetch(tLin, k, 0).r; if (t < zn) { zn = t; q = k; } }
-  vec2 v = speedAt(along(vUV, z)); if (zn < z * .93) { vec2 w = speedAt(along((vec2(q) + .5) * uRes.zw * 2., zn)); if (dot(w, w) > dot(v, v)) v = mix(v, w, .55); }
+  vec2 v = speedAt(along(vUV, z), texelFetch(tCol, px * 2, 0).a); if (zn < z * .93) { vec2 w = speedAt(along((vec2(q) + .5) * uRes.zw * 2., zn), texelFetch(tCol, q * 2, 0).a); if (dot(w, w) > dot(v, v)) v = mix(v, w, .55); }
   v *= uShut.x; float l = length(v * uRes.xy); if (l < 3.) { o = vec4(textureLod(tCol, vUV * uUV.xy, 0.).rgb, l / 32.); return; }      // the colour too: this is read smoothly, and black next to a long smear leaves a dark outline
   v *= min(1., 96. / l); vec3 s = vec3(0.); float w = 0.;
   for (int i = 0; i < 9; i++) { vec2 u = vUV + v * ((float(i) + j) / 9. - .5); vec4 t = textureLod(tCol, clamp(u, uRes.zw * 2., 1. - uRes.zw * 2.) * uUV.xy, 0.); float k = step(.5, t.a) + .001; s += t.rgb * k; w += k; } o = vec4(s / w, min(l / 32., 1.));
@@ -39,7 +41,7 @@ export const blurFS = FRAME + TOOLS + SPEED + /* glsl */`
 in vec2 vUV; uniform sampler2D tCol, tDepth, tSmear; uniform vec4 uShut; out vec4 o;
 void main() {
   vec4 c = texelFetch(tCol, ivec2(gl_FragCoord.xy), 0); o = vec4(c.rgb, 1.); if (c.a < .5 || uShut.x <= 0.) return; vec4 h = textureLod(tSmear, vUV * uUV.xy, 0.); float l = h.a * 32.; if (l < .7) return; float k = smoothstep(5., 9., l);
-  if (k < 1.) { vec2 v = speedAt(worldAt(vUV, texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r)) * uShut.x; vec3 s = c.rgb; float w = 1.; for (int i = 0; i < 4; i++) { vec4 t = textureLod(tCol, clamp(vUV + v * (i < 2 ? float(i) * .25 - .5 : float(i) * .25 - .25), uRes.zw, 1. - uRes.zw) * uUV.xy, 0.); s += t.rgb * t.a; w += t.a; } c.rgb = s / w; }
+  if (k < 1.) { vec2 v = speedAt(worldAt(vUV, texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r), c.a) * uShut.x; vec3 s = c.rgb; float w = 1.; for (int i = 0; i < 4; i++) { vec4 t = textureLod(tCol, clamp(vUV + v * (i < 2 ? float(i) * .25 - .5 : float(i) * .25 - .25), uRes.zw, 1. - uRes.zw) * uUV.xy, 0.); s += t.rgb * t.a; w += t.a; } c.rgb = s / w; }
   o.rgb = mix(c.rgb, h.rgb, k);
 }`;
 

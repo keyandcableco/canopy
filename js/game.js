@@ -13,6 +13,7 @@ import { Craft } from './craft.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
 import { Fight, RIVALS, DAMAGE, GOALS } from './fight/fight.js';
+import { Nav } from './fight/nav.js';
 import { FightFx } from './fight/fx.js';
 import { Noises } from './fight/noises.js';
 import { Display } from './fight/display.js';
@@ -58,7 +59,7 @@ async function begin() {
   part(0.02, 0.02, 'Bringing in leaves and bark')(0); await stage.load(f => 'assets/' + f, part(0.02, 0.5)); menu.progress(0.52, 'Growing the jungle'); await painted();
   J = await growJungle({ seed: +(Q.get('seed') || SEED), meshes: stage.meshes, density: 1, surfaces: stage.assets?.json?.surfaces }); menu.progress(0.72, 'Letting the light in'); await painted(); await stage.setWorld(J, part(0.72, 0.92)); menu.progress(0.93, 'Listening'); await painted();
   flight = new Flight(J, { flight: S.flight.keys, blades: S.blades, sprung: true }); flight.on = { hit: onHit, crash: onCrash, back: onBack, window: onWindow, streak: onStreak }; line = loopLine(J.tour); eye.s = nearestOn(line, J.spawn.p);
-  sound = new Sound(); await sound.begin(J, S.blades); sound.volume(S.vol); noises = new Noises(sound); fx = new FightFx(stage, J); display = new Display($('osd'), stage); menu.progress(0.97, 'Spinning up'); await painted();
+  sound = new Sound(); await sound.begin(J, S.blades); sound.volume(S.vol); noises = new Noises(sound); fx = new FightFx(stage, J); display = new Display($('osd'), stage); menu.progress(0.97, 'Spinning up'); await painted(); if (J.routes) Nav.of(J);
   // the quad, and one picture of it now, so nothing is built in the middle of the first flight
   craft = new Craft(stage, S.blades); craft.setTilt(S.tilt); stage.scene.add(craft.root); view(0.016); craft.root.visible = true; eye.chase(0.016, flight.pose, flight.quad, J.solids, aspect()); lens(0, 0); look(); stage.render(0.016, 0); craft.root.visible = false; menu.progress(1); state = 'title'; eye.fresh = true; if (stage.snap) stage.snap();
   Input.poll(); Input.moved(''); draw(0.016); await painted(); menu.show('title'); last = performance.now(); requestAnimationFrame(frame); if (Q.has('auto')) start('keys', 'keys', Q.get('auto') === 'fight' ? 'fight' : 'free'); window.READY = true;
@@ -81,7 +82,7 @@ function setDev(key, k, say) { if (key !== dev && flight.state === 'fly') flight
 
 function start(key, k, what = 'free') { setDev(key, k); state = 'play'; ramp = 1; frozen = false; glitch = 1; cut(); menu.show(null); hud.visible = true; hud.say('', '', 0.01); sound.unlock(); if (what === 'fight') duelOn(); else { duelOff(); flight.start(); } }
 // into a fight, with what is set now, and out of it
-function duelOn() { duelOff(); fight = new Fight(J, flight, S.fight); fight.on = onFight; for (const x of [fx, noises, display]) x.begin(fight); fight.start(); }
+function duelOn() { duelOff(); if (!J.routes) { flight.start(); return; } fight = new Fight(J, flight, S.fight); fight.on = onFight; for (const x of [fx, noises, display]) x.begin(fight); fight.start(); }
 function duelOff() { if (!fight) return; fight.end(); fight = null; for (const x of [fx, noises, display]) x.end(); }
 function play_(what) { state = 'pause'; resume(); if (what === 'fight') duelOn(); else { duelOff(); flight.start(); } glitch = 0.9; cut(); hud.hush(); }
 function again() { if (fight) duelOn(); else flight.start(); glitch = 0.9; cut(); hud.hush(); }
@@ -107,7 +108,7 @@ function step(dt, show) {
 }
 let startKey = '', startKind = '';
 function title(dt) {
-  t += dt; Input.each((key, k) => { if (state !== 'title') return; const i = Input.read(key, dt), h = i.hit, dir = i.nav || (h.up ? 1 : h.down ? 3 : 0); if (clicked && (!startKey || key !== 'keys')) { startKey = key; startKind = k; } if (dir === 1 || dir === 3) { menu.nav(dir); sound.click(dir === 1); } if (h.go || i.navPick || k === 'radio' && i.any) { startKey = key; startKind = k; menu.pick(); } });
+  t += dt; Input.each((key, k) => { if (state !== 'title') return; const i = Input.read(key, dt), h = i.hit, dir = i.nav || (h.up ? 1 : h.right ? 2 : h.down ? 3 : h.left ? 4 : 0); if (clicked && (!startKey || key !== 'keys')) { startKey = key; startKind = k; } if (dir) { menu.nav(dir); sound.click(dir < 3); } if (h.go || i.navPick || k === 'radio' && i.any) { startKey = key; startKind = k; menu.pick(); } });
 }
 function play(dt) {
   if (!GAME.bot) { const m = Input.moved(dev); if (m && (m !== 'keys' || kind === 'pad')) Input.each((key, k) => { if (key === m) setDev(key, k, true); }); }

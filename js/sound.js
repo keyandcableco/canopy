@@ -4,23 +4,24 @@
 //   wind, leaves, video noise ─────────────────────────────────────────────────────────────────────────────────────────┤
 //   knocks, the tick of a window ──────────────────────────────────────────────────────────────────────────────────────┼─ limiter ─ soft clip (never above 0.9) ─ volume
 //   the jungle: insects round you, birds and frogs somewhere, drips, the stream where it is; with a shared forest echo ┘
+//   before the limiter sits the ear, which a burst close by can dull for a second; warnings and the like (`top`) go in after both, so nothing dulls them or pushes them down
 //
 // The insects, the stream and each bird's call are worked out once, sample by sample, when the game loads (about a tenth of a second), so they cost next to nothing in flight.
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2, R = Math.random, rr = (a, b) => a + (b - a) * R(), PENTA = [0, 2, 4, 7, 9];
 
 // ---------------------------------------------------------------- sounds worked out as samples
 // adds one note that slides from f0 to f1. o: harm (strength of each harmonic), vib [Hz, how much], am [Hz, depth], a, d (seconds to rise and fade), arc (bows the slide up)
-function note(b, sr, at, len, f0, f1, amp, o = {}) {
+export function note(b, sr, at, len, f0, f1, amp, o = {}) {
   const n0 = Math.floor(at * sr), n = Math.floor(len * sr), h = o.harm || [1], a = o.a || 0.012, d = o.d || Math.min(0.08, len * 0.5); let ph = 0;
   for (let i = 0; i < n && n0 + i < b.length; i++) { const t = i / sr, k = t / len, f = (f0 * (f1 / f0) ** k) * (1 + (o.arc || 0) * Math.sin(Math.PI * k)) * (o.vib ? 1 + o.vib[1] * Math.sin(TAU * o.vib[0] * t) : 1); ph += f / sr; let s = 0; for (let j = 0; j < h.length; j++) s += h[j] * Math.sin(TAU * ph * (j + 1)); const e = Math.min(1, t / a) * Math.min(1, (len - t) / d); b[n0 + i] += s * amp * e * e * (3 - 2 * e) * (o.am ? 1 - o.am[1] * (0.5 + 0.5 * Math.cos(TAU * o.am[0] * t)) : 1); }
 }
 // a filter that lets a band round f through, in place
-function band(b, sr, f, q) { const w = TAU * f / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al, c1 = -2 * Math.cos(w) / a0, c2 = (1 - al) / a0, g = al / a0; let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < b.length; i++) { const x = b[i], y = g * (x - x2) - c1 * y1 - c2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; b[i] = y; } return b; }
-const white = n => { const b = new Float32Array(n); for (let i = 0; i < n; i++) b[i] = R() * 2 - 1; return b; };
-function pink(n) { const b = new Float32Array(n); let p = 0, q = 0, r = 0; for (let i = 0; i < n; i++) { const w = R() * 2 - 1; p = 0.99765 * p + w * 0.099; q = 0.963 * q + w * 0.2965; r = 0.57 * r + w * 1.0527; b[i] = (p + q + r + w * 0.1848) * 0.16; } return b; }
-const level = (b, rms) => { let s = 0; for (const v of b) s += v * v; const k = rms / Math.sqrt(s / b.length + 1e-12); for (let i = 0; i < b.length; i++) b[i] *= k; return b; };
+export function band(b, sr, f, q) { const w = TAU * f / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al, c1 = -2 * Math.cos(w) / a0, c2 = (1 - al) / a0, g = al / a0; let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < b.length; i++) { const x = b[i], y = g * (x - x2) - c1 * y1 - c2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; b[i] = y; } return b; }
+export const white = n => { const b = new Float32Array(n); for (let i = 0; i < n; i++) b[i] = R() * 2 - 1; return b; };
+export function pink(n) { const b = new Float32Array(n); let p = 0, q = 0, r = 0; for (let i = 0; i < n; i++) { const w = R() * 2 - 1; p = 0.99765 * p + w * 0.099; q = 0.963 * q + w * 0.2965; r = 0.57 * r + w * 1.0527; b[i] = (p + q + r + w * 0.1848) * 0.16; } return b; }
+export const level = (b, rms) => { let s = 0; for (const v of b) s += v * v; const k = rms / Math.sqrt(s / b.length + 1e-12); for (let i = 0; i < b.length; i++) b[i] *= k; return b; };
 // the end folded over the beginning, so it goes round without a seam
-const loop = (b, sr, over = 0.4) => { const m = Math.floor(over * sr), n = b.length - m, o = b.slice(0, n); for (let i = 0; i < m; i++) { const k = i / m; o[i] = b[i] * Math.sqrt(k) + b[n + i] * Math.sqrt(1 - k); } return o; };
+export const loop = (b, sr, over = 0.4) => { const m = Math.floor(over * sr), n = b.length - m, o = b.slice(0, n); for (let i = 0; i < m; i++) { const k = i / m; o[i] = b[i] * Math.sqrt(k) + b[n + i] * Math.sqrt(1 - k); } return o; };
 
 const MADE = {
   // a cicada: a narrow hiss, pulsed too fast to count, that swells and sinks
@@ -35,6 +36,8 @@ const MADE = {
   leaves(sr, secs = 4) { const n = secs * sr, w = band(white(n), sr, 4200, 0.6), v = band(white(n), sr, 1500, 0.8), e = new Float32Array(n); for (let i = 0; i < secs * 70; i++) { const at = Math.floor(R() * n), l = Math.floor(sr * rr(0.004, 0.03)), a = R() ** 2; for (let j = 0; j < l; j++) { const k = (at + j) % n; e[k] += a * Math.exp(-5 * j / l); } } for (let i = 0; i < n; i++) w[i] = (w[i] * 1.6 + v[i] * 0.7) * (0.12 + e[i]); return level(w, 0.12); },
   // a video signal gone: hiss with crackles in it
   snow(sr, secs = 3) { const b = white(secs * sr); let e = 0; for (let i = 0; i < b.length; i++) { if (R() < 40 / sr) e = 1 + R(); e *= 0.9975; b[i] *= 0.35 + e; } return level(b, 0.12); },
+  // a frame shaken by a chipped propeller: screws, plates and blade tips, clattering close together
+  rattle(sr, secs = 2) { const n = Math.floor(secs * sr), b = new Float32Array(n), kit = [[1180, 0.004, 1], [2350, 0.003, 0.8], [3900, 0.002, 0.5], [640, 0.006, 0.9]]; for (let i = 0; i < secs * 62; i++) { const at = Math.floor((i + R() * 0.7) / (secs * 62) * n), [f, d, v] = kit[Math.floor(R() * 4)], w = TAU * f * rr(0.94, 1.06) / sr, a = v * (0.35 + 0.65 * R()); for (let j = 0; j < d * 6 * sr; j++) b[(at + j) % n] += a * Math.sin(w * j) * Math.exp(-j / (d * sr)); } return level(b, 0.12); },
   // slow unevenness, to move volumes with: -1..1
   wobble(sr, hz, secs = 6) { const n = Math.floor(secs * sr), m = Math.floor(secs * hz), k = Array.from({ length: m }, () => R() * 2 - 1), b = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / n * m, j = Math.floor(x), t = x - j, u = t * t * (3 - 2 * t); b[i] = k[j % m] * (1 - u) + k[(j + 1) % m] * u; } return b; }
 };
@@ -51,16 +54,20 @@ const CALLS = {
   peep: [1.2, 2, 0, (b, s) => { const f = rr(2350, 2800); for (let i = 0; i < 3; i++) note(b, s, i * 0.31, 0.06, f, f * 1.03, 0.3, { a: 0.006, d: 0.045 }); }]
 };
 
-// the harmonics of a turning motor with n blades: the blades' own notes strong, what the shaft and the magnets add weak
-function wave(c, n) { const N = 40, re = new Float32Array(N), im = new Float32Array(N), put = (h, v) => { if (h < N) { const a = h * 2.4; re[h] = Math.hypot(re[h], v) * Math.cos(a); im[h] = v * Math.sin(a); } }; for (const [h, v] of [[1, 0.2], [2, 0.12], [7, 0.05], [14, 0.045], [21, 0.02]]) put(h, v); for (let k = 1; k * n < N; k++) put(k * n, [0, 1, 0.62, 0.4, 0.27, 0.19, 0.14, 0.1, 0.07, 0.05, 0.04, 0.03, 0.02, 0.02, 0.01][k] || 0.008); return c.createPeriodicWave(re, im, { disableNormalization: true }); }
+// the harmonics of a turning motor with n blades: the blades' own notes strong, what the shaft and the magnets add weak. broken, 0..1: a chipped blade throws it off balance, so it
+// growls once a turn, far below its note
+function wave(c, n, broken = 0) { const N = 40, re = new Float32Array(N), im = new Float32Array(N), put = (h, v) => { if (h < N) { const a = h * 2.4; re[h] = Math.hypot(re[h], v) * Math.cos(a); im[h] = v * Math.sin(a); } }; for (const [h, v] of [[1, 0.2 + 1.1 * broken], [2, 0.12 + 0.75 * broken], [4, 0.4 * broken], [5, 0.3 * broken], [7, 0.05 + 0.15 * broken], [14, 0.045], [21, 0.02]]) put(h, v); for (let k = 1; k * n < N; k++) put(k * n, [0, 1, 0.62, 0.4, 0.27, 0.19, 0.14, 0.1, 0.07, 0.05, 0.04, 0.03, 0.02, 0.02, 0.01][k] || 0.008); return c.createPeriodicWave(re, im, { disableNormalization: true }); }
 
 export class Sound {
   // c: an AudioContext (or an OfflineAudioContext, to look at what comes out)
   constructor(c = new AudioContext({ latencyHint: 'interactive' })) {
     this.c = c; const G = this.G = (v, to) => { const g = c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }, F = this.F = (type, f, q, to) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (to) b.connect(to); return b; };
     this.master = G(0, c.destination); const clip = c.createWaveShaper(), n = 1025, cv = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1, a = Math.abs(x); cv[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.3 * Math.tanh((a - 0.6) / 0.3)); } clip.curve = cv; clip.connect(this.master);
-    const lim = c.createDynamicsCompressor(); lim.threshold.value = -13; lim.ratio.value = 6; lim.knee.value = 10; lim.attack.value = 0.004; lim.release.value = 0.2; lim.connect(clip); this.mix = lim;
-    this.own = G(0, lim); this.world = G(1, lim); this.fx = G(1, lim);              // the craft, the jungle, single sounds
+    const lim = c.createDynamicsCompressor(); lim.threshold.value = -13; lim.ratio.value = 6; lim.knee.value = 10; lim.attack.value = 0.004; lim.release.value = 0.2; lim.connect(this.under = G(1, clip)); this.ear = this.mix = F('lowpass', 20000, 0, lim); this.top = G(1, clip);      // top: above the limiter and the ear
+    this.own = G(0, this.mix); this.world = G(1, this.mix); this.fx = G(1, this.mix);              // the craft, the jungle, single sounds
+    // what a fight does to all this (js/fight/noises.js sets it before each frame; as it stands here it changes nothing). pace: time runs slower, so all sinks in pitch. duck: jungle and wind step back,
+    // 0..1, or come forward (below 0). hold: the motors step back, 0..1. give: everything but `top` gives way, 0..1 (after the limiter, which would fill the gap again). worn: what each propeller has lost, 0..1
+    this.pace = 1; this.duck = this.hold = this.give = 0; this.worn = [0, 0, 0, 0]; this.wornAs = [0, 0, 0, 0];
     this.vol = 0.7; this.ready = false; this.nextCall = 2; this.nextDrip = 1; this.t = 0; this.quiet = 1; this.lastTick = 0;
   }
   buf(b) { const a = this.c.createBuffer(1, b.length, this.c.sampleRate); a.copyToChannel(b, 0); return a; }
@@ -75,12 +82,12 @@ export class Sound {
     const tone = this.tone = F('lowpass', 2200, 0.5, this.own), chop = this.chop = G(0, this.own); this.osc = []; this.amp = []; this.setBlades(blades);
     const wide = [c.createStereoPanner(), c.createStereoPanner()]; wide[0].pan.value = 0.3; wide[1].pan.value = -0.3; for (const w of wide) w.connect(tone); this.wide = wide;
     for (let i = 0; i < 4; i++) { const o = c.createOscillator(), a = G(0, wide[i < 2 ? 0 : 1]); o.setPeriodicWave(this.wave); o.frequency.value = 20; o.detune.value = [-4, 3, 5, -3][i]; o.connect(a); o.start(); this.osc.push(o); this.amp.push(a); }
-    const pk = this.buf(level(pink(5 * sr), 0.16)); await rest(); const hiss = this.hiss = F('bandpass', 1900, 0.5, chop); this.run(pk, hiss); this.osc[0].connect(this.beat = G(0, chop.gain)); this.osc[3].connect(this.beat);      // the blades' hiss comes in puffs, as fast as they pass
+    const pk = this.pink = this.buf(level(pink(5 * sr), 0.16)); await rest(); const hiss = this.hiss = F('bandpass', 1900, 0.5, chop); this.run(pk, hiss); this.osc[0].connect(this.beat = G(0, chop.gain)); this.osc[3].connect(this.beat);      // the blades' hiss comes in puffs, as fast as they pass
     // propwash: the motors hunting up and down, a few to twenty times a second
     const flut = this.flut = G(0), w1 = this.buf(MADE.wobble(sr, 17)), w2 = this.buf(MADE.wobble(sr, 11, 5)); this.shake = [G(0), G(0)]; this.run(w1, this.shake[0]); this.run(w2, this.shake[1]); this.osc.forEach((o, i) => this.shake[i & 1].connect(o.detune)); this.run(w1, flut); flut.connect(chop.gain);
     // wind in the microphone: a rush that rises with speed, and a low buffeting under it
     this.rush = F('bandpass', 600, 0.45, this.windG = G(0, this.own)); this.run(pk, this.rush, 0.93); const low = F('lowpass', 130, 0.4, this.buffet = G(0, this.own)); this.run(pk, low, 0.71); this.run(this.buf(MADE.wobble(sr, 5, 7)), this.gust = G(0, this.windG.gain)); this.gust.connect(this.buffet.gain);
-    this.run(this.buf(MADE.leaves(sr)), this.leaf = G(0, this.own)); this.run(this.noiseB = this.buf(MADE.snow(sr)), F('highpass', 900, 0.4, this.snow = G(0, this.mix))); await rest();
+    this.run(this.buf(MADE.leaves(sr)), this.leaf = G(0, this.own)); this.clatter = this.run(this.buf(MADE.rattle(sr)), this.loose = G(0, this.own)); this.run(this.noiseB = this.buf(MADE.snow(sr)), F('highpass', 900, 0.4, this.snow = G(0, this.mix))); await rest();
     // ---- the jungle ----
     const ir = c.createBuffer(2, Math.floor(1.7 * sr), sr); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); let y = 0, e = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, a = 0.5 * Math.exp(-t * 7); y += ((R() * 2 - 1) - y) * (0.1 + a); d[i] = y * Math.exp(-t * 3.6) * (t < 0.02 ? t / 0.02 : 1); e += d[i] * d[i]; } e = 0.9 / Math.sqrt(e); for (let i = 0; i < d.length; i++) d[i] *= e; }
     const echo = c.createConvolver(); echo.normalize = false; echo.buffer = ir; echo.connect(this.world); this.echo = echo; this.birds = G(0.3, this.world); await rest();
@@ -98,22 +105,27 @@ export class Sound {
 
   unlock() { if (this.c.state === 'suspended' && this.c.resume) this.c.resume(); }
   volume(v) { this.vol = v; this.go(this.master.gain, 1.05 * v ** 1.6, 0.05, 0); }
-  setBlades(n) { this.blades = n; this.wave = wave(this.c, n); for (const o of this.osc) o.setPeriodicWave(this.wave); }
+  setBlades(n) { this.blades = n; this.waves = [0, 0.3, 0.65, 1].map(k => wave(this.c, n, k)); this.wave = this.waves[0]; this.osc.forEach((o, i) => o.setPeriodicWave(this.waves[this.wornAs[i]])); }
 
   // every frame. f: the Flight, or null (behind the title). p, yaw: the camera. fpv: on board. noise: the video breaking up, 0..1. still: 1 plays, 0 paused
   frame(dt, f, p, yaw, fpv, noise, still) {
-    if (!this.ready) return; const go = (a, b, c, d) => this.go(a, b, c, d); this.t += dt; const q = f && f.quad, on = f && still && f.state !== 'lost' ? 1 : 0;
+    if (!this.ready) return; const go = (a, b, c, d) => this.go(a, b, c, d); this.t += dt; const q = f && f.quad, on = f && still && f.state !== 'lost' ? 1 : 0, pace = this.pace, duck = this.duck;
     if (q) {
-      const d = q.d, v = Math.hypot(q.v[0], q.v[1], q.v[2]), dist = fpv ? 0 : Math.hypot(q.p[0] - p[0], q.p[1] - p[1], q.p[2] - p[2]); let mid = 0, load = 0;
-      for (let i = 0; i < 4; i++) { const w = q.mw[i], k = w / d.fullW; mid += k / 4; load += q.u[i] / 4; go(this.osc[i].frequency, Math.max(5, w / TAU), 0.012, 0.001); go(this.amp[i].gain, 0.115 * k ** 0.95 * (0.6 + 0.55 * q.u[i]), 0.02); }
-      const push = clamp(0.35 * mid + 0.75 * load, 0, 1), wash = clamp(q.wash * 1.4 + (q.leaf || 0) * 0.5, 0, 1); go(this.own.gain, on * (fpv ? 1 : 0.8 / (1 + dist * 0.35)), on ? 0.05 : 0.03); go(this.tone.frequency, (fpv ? 1500 : 1900) + 6200 * push, 0.04, 0.02);
-      const h = 0.7 * mid ** 1.15 * (0.4 + 0.6 * load); go(this.chop.gain, h, 0.03); go(this.beat.gain, h * 0.35, 0.05); go(this.hiss.frequency, 1100 + 2600 * push, 0.05, 0.02); go(this.shake[0].gain, 5 + wash * 90, 0.04); go(this.shake[1].gain, 5 + wash * 75, 0.04); go(this.flut.gain, h * wash * 0.8, 0.04);
-      const ear = fpv ? 1 : 0.3, r = clamp(v / 26, 0, 1.3), wg = ear * 0.34 * r ** 1.5; go(this.windG.gain, wg, 0.08); go(this.gust.gain, wg * 0.45, 0.1); go(this.rush.frequency, 380 + 900 * r, 0.1, 0.02); go(this.buffet.gain, ear * 0.26 * r ** 2, 0.1);
+      const d = q.d, v = Math.hypot(q.v[0], q.v[1], q.v[2]), dist = fpv ? 0 : Math.hypot(q.p[0] - p[0], q.p[1] - p[1], q.p[2] - p[2]); let mid = 0, load = 0, loose = 0;
+      for (let i = 0; i < 4; i++) {
+        const w = q.mw[i], k = w / d.fullW, x = this.worn[i], as = x >= 1 ? 0 : Math.min(3, Math.ceil(x * 3.4 - 0.1)); mid += k / 4; load += q.u[i] / 4; if (as !== this.wornAs[i]) { this.wornAs[i] = as; this.osc[i].setPeriodicWave(this.waves[as]); }
+        go(this.osc[i].frequency, Math.max(5, w / TAU * pace * (x > 0 && x < 1 ? 1 + x * rr(-0.03, 0.03) : 1)), 0.012, 0.001); go(this.amp[i].gain, 0.115 * k ** 0.95 * (0.6 + 0.55 * q.u[i]) * (x >= 1 ? 0.4 : 1 + x * rr(-0.35, 0.3)), 0.02); if (x < 1) loose = Math.max(loose, x * k); else loose = Math.max(loose, 0.25 * k);      // a motor that lost its propeller only whines
+      }
+      go(this.loose.gain, loose > 0 ? 1.1 * loose ** 0.8 : 0, 0.03); if (loose > 0) go(this.clatter.playbackRate, (0.6 + 1.5 * mid) * pace, 0.05, 0.03);
+      const push = clamp(0.35 * mid + 0.75 * load, 0, 1), wash = clamp(q.wash * 1.4 + (q.leaf || 0) * 0.5, 0, 1); go(this.own.gain, on * (1 - this.hold) * (fpv ? 1 : 0.8 / (1 + dist * 0.35)), on ? 0.05 : 0.03); go(this.tone.frequency, ((fpv ? 1500 : 1900) + 6200 * push) * pace, 0.04, 0.02);
+      const h = 0.7 * mid ** 1.15 * (0.4 + 0.6 * load); go(this.chop.gain, h, 0.03); go(this.beat.gain, h * 0.35, 0.05); go(this.hiss.frequency, (1100 + 2600 * push) * pace, 0.05, 0.02); go(this.shake[0].gain, 5 + wash * 90, 0.04); go(this.shake[1].gain, 5 + wash * 75, 0.04); go(this.flut.gain, h * wash * 0.8, 0.04);
+      const ear = fpv ? 1 : 0.3, r = clamp(v / 26, 0, 1.3), wg = ear * 0.34 * r ** 1.5 * (1 - 0.5 * Math.max(0, duck)); go(this.windG.gain, wg, 0.08); go(this.gust.gain, wg * 0.45, 0.1); go(this.rush.frequency, (380 + 900 * r) * pace, 0.1, 0.02); go(this.buffet.gain, ear * 0.26 * r ** 2, 0.1);
       go(this.leaf.gain, clamp((q.leaf || 0) * (0.25 + v * 0.13), 0, 1.4) * ear ** 0.4, q.leaf ? 0.012 : 0.07);
     } else go(this.own.gain, 0, 0.05);
     go(this.snow.gain, still * 0.42 * clamp(noise, 0, 1) ** 1.2, 0.012);
+    go(this.under.gain, 1 - this.give, this.give ? 0.02 : 0.15);
     // the jungle, softer under the motors of a craft you sit on
-    const bed = !f ? 0.8 : !still ? 0.4 : 0.5; go(this.world.gain, bed, 0.3); const l = this.c.listener, s = Math.sin(yaw), c = Math.cos(yaw);
+    const bed = !f ? 0.8 : !still ? 0.4 : 0.5; go(this.world.gain, bed * (1 - (duck > 0 ? 0.5 : 0.9) * duck), duck ? 0.08 : 0.3); const l = this.c.listener, s = Math.sin(yaw), c = Math.cos(yaw);
     if (l.positionX) { l.positionX.value = p[0]; l.positionY.value = p[1]; l.positionZ.value = p[2]; l.forwardX.value = -s; l.forwardY.value = 0; l.forwardZ.value = -c; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; } else { l.setPosition(p[0], p[1], p[2]); l.setOrientation(-s, 0, -c, 0, 1, 0); }
     for (const e of this.round) this.at(e.p, p[0] + Math.sin(e.bearing) * e.far, p[1] + e.up, p[2] + Math.cos(e.bearing) * e.far);
     const N = this.wN, i = clamp(Math.floor(p[0] / this.wS + N / 2), 0, N - 1), j = clamp(Math.floor(p[2] / this.wS + N / 2), 0, N - 1), wx = this.wmap[(j * N + i) * 2], wz = this.wmap[(j * N + i) * 2 + 1], wd = Math.hypot(wx - p[0], wz - p[2]); if (wd < 200) { const k = Math.min(1, wd / 2.5); this.at(this.water, p[0] + (wx - p[0]) * k, this.J.waterY, p[2] + (wz - p[2]) * k); } go(this.waterG.gain, wd < 200 ? 0.85 : 0, 0.3); this.nearWater = wd < 22;

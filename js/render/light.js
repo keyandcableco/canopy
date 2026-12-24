@@ -60,8 +60,10 @@ void main() {
 }`;
 
 // ---- guests: what the fly part adds to stage.scene. The same light and mist, drawn forward by three.js.
+// `o.glsl` of stage.material() goes in at the marks: more attributes, how they bend the shape and what to hand on (vertex), and a last word on colour, roughness, metal, normal and glow (fragment).
 export const guestVS = FRAME + /* glsl */`
 out vec3 vP, vN; out vec2 vUV2; out vec3 vCol;
+//@head
 void main() {
   vec4 p = vec4(position, 1.); vec3 n = normal; vCol = vec3(1.);
   #ifdef USE_INSTANCING
@@ -73,10 +75,14 @@ void main() {
   #ifdef USE_COLOR
     vCol *= color.rgb;
   #endif
-  p = modelMatrix * p; vP = p.xyz; vN = normalize(transpose(inverse(mat3(modelMatrix))) * n); vUV2 = uv; gl_Position = uVP * p;
+  //@shape
+  p = modelMatrix * p; vP = p.xyz; vN = normalize(transpose(inverse(mat3(modelMatrix))) * n); vUV2 = uv;
+  //@body
+  gl_Position = uVP * p;
 }`;
 export const guestFS = `precision highp sampler3D; precision highp sampler2DShadow;\n` + FRAME + TOOLS + AIR + LIGHT + /* glsl */`
 in vec3 vP, vN; in vec2 vUV2; in vec3 vCol; uniform vec3 uColour, uGlow; uniform vec4 uPBR; uniform sampler2D tMap, tNormal, tRough, tGlow, tAir; layout(location = 0) out vec4 o;
+//@head
 void main() {
   vec4 a = vec4(uColour * vCol, uPBR.z); float r = uPBR.x, m = uPBR.y; vec3 n = normalize(vN) * (gl_FrontFacing ? 1. : -1.), v = uCam.xyz - vP; float d = length(v); vec3 g = uGlow;
   #ifdef HAS_MAP
@@ -94,7 +100,8 @@ void main() {
   #ifdef HAS_GLOW
     g *= texture(tGlow, vUV2).rgb;
   #endif
-  vec3 c = lit(vP, n, v / d, a.rgb, 1., clamp(r, .05, 1.), 0., m, ignT(gl_FragCoord.xy), 4) + g; vec2 uv = gl_FragCoord.xy * uRes.zw;
+  //@body
+  r = clamp(r, .05, 1.); vec3 c = lit(vP, n, v / d, a.rgb, 1., r, 0., m, ignT(gl_FragCoord.xy), 4) + g; if (uVolS.w > .5) c += flashes(vP, n, v / d, a.rgb, r, m); vec2 uv = gl_FragCoord.xy * uRes.zw;
   float T0 = through_(vP); vec3 src = textureLod(tAir, uv * uUV.xy, 0.).rgb;
   #ifdef SEE_THROUGH
     o = vec4(mix(src, c, T0), a.a);

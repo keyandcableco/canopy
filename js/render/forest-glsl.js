@@ -32,6 +32,7 @@ void main() {
 #ifndef SHADOW
   float s = aCol.g * aCol.g * uMisc.z, ph = B.w * 6.28 + aCol.b * 5., t = uCam.w;      // wind: slow lean of the whole plant, quicker flutter of each leaf
   p += s * (vec3(.030, -.012, .022) * sin(t * .9 + ph + A.x * .3) + vec3(.012, .016, -.012) * sin(t * 2.7 + ph * 3.1)) * (.6 + .5 * A.w) * (.7 + .5 * sin(t * .23 + (A.x + A.z) * .06));
+  if (uShock.w > 0.) { vec3 e = p - uShock.xyz; if ((L & 0x400000u) == 0u && (L & 0x800000u) == 0u) { float l = length(e) + .01, u = (uShock.w - l) / 30.; if (u > 0. && l < 14.) p += e / l * aCol.g * .55 * exp(-l * .22 - u * 4.5) * sin(u * 15.); } }      // a burst goes through the leaves: pushed away, then swinging back
   vec3 n = turn(Q, aNor.xyz); float leaf = float(D.z) / 255.;
   n = normalize(mix(n, normalize(r - vec3(0., .25 * B.z, 0.) + n * .05), .35 * leaf));      // leaves borrow a little of the clump's round shape: softer, fuller shading
   if ((L & 0x400000u) != 0u) { p.x = 2. * uEdge.x * uEdge.y - p.x; n.x = -n.x; } if ((L & 0x800000u) != 0u) { p.z = 2. * uEdge.x * uEdge.z - p.z; n.z = -n.z; }
