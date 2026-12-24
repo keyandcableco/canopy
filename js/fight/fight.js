@@ -2,6 +2,7 @@
 // does, who is ahead. Pure maths (no three.js, no page), so tools/test-fight.mjs plays whole fights in Node. What it looks and sounds like hears about it through on(e).
 //
 //   const F = new Fight(jungle, flight, { rival: 'veteran', damage: 'parts', goal: 5 }); F.on = e => ...;      flight: yours (js/fly/flight.js)
+//   F.autolock (o.lock): off, and your guns shoot straight where the camera looks and your missiles fly straight on, whenever you like. The rival always locks on
 //   each frame: flight.step(d); F.step(d, { guns: held, missile: pressed, auto: fires by itself, tilt: degrees });      F.threaded / F.crashed / F.returned from flight.on
 import { PLAY } from '../const.js';
 import { Flight } from '../fly/flight.js';
@@ -42,7 +43,7 @@ class Fighter {
 
 export class Fight {
   constructor(jungle, flight, o = {}) {
-    this.J = jungle; this.S = jungle.solids; this.rival = RIVALS.find(r => r.id === o.rival) || RIVALS[1]; this.damage = o.damage || 'parts'; this.goal = o.goal || 5; this.seed = o.seed || 1 + Math.floor(Math.random() * 1e9); this.on = () => {};
+    this.J = jungle; this.S = jungle.solids; this.rival = RIVALS.find(r => r.id === o.rival) || RIVALS[1]; this.damage = o.damage || 'parts'; this.goal = o.goal || 5; this.autolock = o.lock !== false; this.seed = o.seed || 1 + Math.floor(Math.random() * 1e9); this.on = () => {};
     const foe = new Flight(jungle, { flight: 'easy', sprung: true, spec: RIVAL.spec }); this.me = new Fighter(flight, true, 0.2); this.foe = new Fighter(foe, false, RIVAL.r); this.me.other = this.foe; this.foe.other = this.me; this.all = [this.me, this.foe];
     foe.on = { hit: (v, mat, p) => this.say({ is: 'knock', who: this.foe, v, mat, p }), crash: why => this.crashed(this.foe, why), back: () => this.returned(this.foe), window: w => this.threaded(this.foe, w) };
     for (const f of this.all) f.flight.haven = () => this.haven(f); this.rounds = []; this.spare = []; this.missiles = []; this.given = new Map(); this.brain = new Ace(this, this.foe, this.rival); this.start();
@@ -81,14 +82,14 @@ export class Fight {
 
   // where the guns point: ahead (in Easy by the heading, else where the camera looks), turned a little to where the other will be when a round gets there
   sight(f, tilt, d) {
-    const q = f.quad, mode = f.flight.flight, o = f.other, G = RULES.gun; f.dist = dist(f.p, o.p); if (mode === 'easy') { const h = q.heading(); f.aim[0] = -Math.sin(h); f.aim[1] = 0; f.aim[2] = -Math.cos(h); } else { const a = tilt * D2R; A[0] = 0; A[1] = Math.sin(a); A[2] = -Math.cos(a); qrot(q.q, A, f.aim); }
+    const q = f.quad, mode = f.flight.flight, o = f.other, G = RULES.gun; f.dist = dist(f.p, o.p); const free = f.me && !this.autolock; if (mode === 'easy' && !free) { const h = q.heading(); f.aim[0] = -Math.sin(h); f.aim[1] = 0; f.aim[2] = -Math.cos(h); } else { const a = tilt * D2R; A[0] = 0; A[1] = Math.sin(a); A[2] = -Math.cos(a); qrot(q.q, A, f.aim); }
     let t = f.dist / G.speed; for (let k = 0; k < 2; k++) { for (let i = 0; i < 3; i++) B[i] = o.p[i] + o.v[i] * t - f.p[i]; t = Math.hypot(B[0], B[1], B[2]) / G.speed; } const l = Math.hypot(B[0], B[1], B[2]) || 1; for (let i = 0; i < 3; i++) B[i] /= l;
     f.lead = f.lead || [0, 0, 0]; for (let i = 0; i < 3; i++) f.lead[i] = B[i];
     // how far off the target is, sideways and up, seen from where it points
     const hx = Math.atan2(-f.aim[0], -f.aim[2]), side = Math.abs(turn(Math.atan2(-B[0], -B[2]) - hx)) * R2D * Math.sqrt(Math.max(0.02, 1 - B[1] * B[1])), up = Math.abs(Math.asin(clamp(B[1], -1, 1)) - Math.asin(clamp(f.aim[1], -1, 1))) * R2D, off = Math.acos(clamp(B[0] * f.aim[0] + B[1] * f.aim[1] + B[2] * f.aim[2], -1, 1)) * R2D, W = RULES.swivel;
-    const reach = mode === 'acro' ? off < W.acro : side < W.side && up < W[mode]; f.off = off; f.track = reach && f.sees && f.dist < G.range && this.fair(o); const w = f.track ? B : f.aim, c = clamp(f.gun[0] * w[0] + f.gun[1] * w[1] + f.gun[2] * w[2], -1, 1), ang = Math.acos(c) * R2D, k = ang < 0.01 ? 1 : Math.min(1, G.slew * d / ang); for (let i = 0; i < 3; i++) f.gun[i] += (w[i] - f.gun[i]) * k; const g = Math.hypot(f.gun[0], f.gun[1], f.gun[2]) || 1; for (let i = 0; i < 3; i++) f.gun[i] /= g;
+    const reach = free ? off < Math.atan((o.r + 0.12) / Math.max(1, f.dist)) * R2D + 0.4 : mode === 'acro' ? off < W.acro : side < W.side && up < W[mode]; f.off = off; f.track = reach && f.sees && f.dist < G.range && this.fair(o); const w = f.track && !free ? B : f.aim, c = clamp(f.gun[0] * w[0] + f.gun[1] * w[1] + f.gun[2] * w[2], -1, 1), ang = Math.acos(c) * R2D, k = ang < 0.01 ? 1 : Math.min(1, G.slew * d / ang); for (let i = 0; i < 3; i++) f.gun[i] += (w[i] - f.gun[i]) * k; const g = Math.hypot(f.gun[0], f.gun[1], f.gun[2]) || 1; for (let i = 0; i < 3; i++) f.gun[i] /= g;
     // the missile's eye: wider, but it takes a moment
-    const M = RULES.missile, see = side < M.cone && up < (mode === 'easy' ? 40 : 28) && f.sees && f.dist < M.range && f.dist > 4 && f.flying && this.fair(o) && f.missiles > 0, was = f.locked, had = f.lock; f.lock = clamp(f.lock + (see ? d / (M.lock * (f.me ? 1 : 1 + this.rival.react)) : -d * 1.6), 0, 1); f.locked = f.lock >= 1; f.lockT = f.locked ? (f.lockT || 0) + d : 0;
+    const M = RULES.missile, see = !free && side < M.cone && up < (mode === 'easy' ? 40 : 28) && f.sees && f.dist < M.range && f.dist > 4 && f.flying && this.fair(o) && f.missiles > 0, was = f.locked, had = f.lock; f.lock = clamp(f.lock + (see ? d / (M.lock * (f.me ? 1 : 1 + this.rival.react)) : -d * 1.6), 0, 1); f.locked = f.lock >= 1; f.lockT = f.locked ? (f.lockT || 0) + d : 0;
     if (f.locked !== was) this.say({ is: f.locked ? 'locked' : 'unlocked', who: f }); else if (had === 0 && f.lock > 0) this.say({ is: 'locking', who: f });
   }
 
@@ -103,7 +104,7 @@ export class Fight {
         if (f.heat >= 1) { f.heat = 1; f.jam = G.jam; this.say({ is: 'jam', who: f }); }
       }
     }
-    if (missile && f.locked && f.missiles > 0) { f.missiles--; f.lock = 0; f.locked = false; f.lockT = 0; if (!f.me) this.gapT = this.t; const m = { by: f, at: f.other, p: [f.p[0], f.p[1] - 0.12, f.p[2]], d: [...f.gun], v: 6, top: f.me ? 17 : L.missile, age: 0, i: -1, snag: null, dead: false, eta: 9 }; this.missiles.push(m); this.say({ is: 'launch', who: f, m }); }
+    const rocket = f.me && !this.autolock; if (missile && (f.locked || rocket && f.cool < 0.5 && !(this.t - f.sentT < 0.6)) && f.missiles > 0) { f.sentT = this.t; f.missiles--; f.lock = 0; f.locked = false; f.lockT = 0; if (!f.me) this.gapT = this.t; const m = { by: f, at: f.other, p: [f.p[0], f.p[1] - 0.12, f.p[2]], d: [...f.gun], v: 6, top: f.me ? 17 : L.missile, age: 0, i: -1, rocket, snag: null, dead: false, eta: 9 }; this.missiles.push(m); this.say({ is: 'launch', who: f, m }); }
   }
 
   flyRounds(d) {
@@ -119,20 +120,20 @@ export class Fight {
     const M = RULES.missile, L = this.missiles; for (const f of this.all) f.threat = null;
     for (let i = L.length - 1; i >= 0; i--) {
       const m = L[i], o = m.at, T = o.trail, last = o.tn - 1; m.age += d; m.v += (m.top - m.v) * Math.min(1, d * 2.2); let to = o.p, D = dist(m.p, o.p); m.eta = D / Math.max(1, m.v);
-      if (m.snag) to = m.snag.c; else if (o.out || o.flight.state === 'hang' || o.flight.state === 'lost') m.blind = true; else if (!m.blind) {
+      if (m.rocket) ; else if (m.snag) to = m.snag.c; else if (o.out || o.flight.state === 'hang' || o.flight.state === 'lost') m.blind = true; else if (!m.blind) {
         if ((m.look = (m.look || 0) - d) <= 0) { m.look = 0.08; m.direct = this.wide(m.p, o.p, M.r + 0.12); } if (!m.direct && last > 2) { let b = 1e9, at = Math.max(m.i, last - 190, 0); for (let k = at; k <= last; k++) { const e = dist(T[k % 200], m.p); if (e < b) { b = e; at = k; } } m.i = at; to = T[Math.min(last, at + 5) % 200]; } else m.i = -1;
       }
-      if (!m.blind && m.age > M.arm) { let l = 0; for (let k = 0; k < 3; k++) { A[k] = to[k] + (to === o.p ? o.v[k] * Math.min(0.35, m.eta * 0.5) : 0) - m.p[k]; l += A[k] * A[k]; } l = Math.sqrt(l) || 1; const c = clamp((A[0] * m.d[0] + A[1] * m.d[1] + A[2] * m.d[2]) / l, -1, 1), a = Math.acos(c) * R2D, k = a < 0.05 ? 1 : Math.min(1, M.turn * d / a); let g = 0; for (let j = 0; j < 3; j++) { m.d[j] += (A[j] / l - m.d[j]) * k; g += m.d[j] ** 2; } g = Math.sqrt(g) || 1; for (let j = 0; j < 3; j++) m.d[j] /= g; }
+      if (!m.blind && !m.rocket && m.age > M.arm) { let l = 0; for (let k = 0; k < 3; k++) { A[k] = to[k] + (to === o.p ? o.v[k] * Math.min(0.35, m.eta * 0.5) : 0) - m.p[k]; l += A[k] * A[k]; } l = Math.sqrt(l) || 1; const c = clamp((A[0] * m.d[0] + A[1] * m.d[1] + A[2] * m.d[2]) / l, -1, 1), a = Math.acos(c) * R2D, k = a < 0.05 ? 1 : Math.min(1, M.turn * d / a); let g = 0; for (let j = 0; j < 3; j++) { m.d[j] += (A[j] / l - m.d[j]) * k; g += m.d[j] ** 2; } g = Math.sqrt(g) || 1; for (let j = 0; j < 3; j++) m.d[j] /= g; }
       const len = m.v * d, wall = this.S.ray(m.p[0], m.p[1], m.p[2], m.d[0], m.d[1], m.d[2], len + M.r, true, true); for (let j = 0; j < 3; j++) m.p[j] += m.d[j] * Math.min(len, Math.max(0, wall - M.r * 0.5)); D = dist(m.p, o.p);
       if (m.snag && (dist(m.p, m.snag.c) < 0.7 || m.age > m.snag.t + 3)) { this.boom(m, 'window'); L.splice(i, 1); continue; }
       if (!m.snag && !m.blind && D < M.fuse + o.r) { this.boom(m, 'hit'); L.splice(i, 1); continue; }
       if (wall < len + M.r) { this.boom(m, 'wood'); L.splice(i, 1); continue; } if (m.age > M.life) { this.boom(m, 'spent'); L.splice(i, 1); continue; }
-      if (!m.snag && !m.blind && (!o.threat || m.eta < o.threat.eta)) o.threat = m;
+      if (!m.snag && !m.blind && !m.rocket && (!o.threat || m.eta < o.threat.eta)) o.threat = m;
     }
   }
   // is there room for a ball of radius r all the way from a to b
   wide(a, b, r) { const d = dist(a, b); if (!this.clear(a, b)) return false; const n = Math.min(24, Math.ceil(d / 0.7)); for (let i = 1; i < n; i++) { const k = i / n, x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, z = a[2] + (b[2] - a[2]) * k; if (y - r < this.J.height(x, z)) return false; this.S.near(x, y, z, r, NEAR); for (const s of NEAR) if (s.mat !== 'leaf' && !s.off && Solids.push(s, x, y, z, r, N) > 0) return false; } return true; }
-  boom(m, why) { const M = RULES.missile; m.dead = true; this.say({ is: 'boom', who: m.by, m, why, p: [...m.p] }); const o = m.at, d = dist(m.p, o.p) - o.r; if (why !== 'window' && d < M.blast) this.hurt(o, M.hurt * clamp(1.25 - d / M.blast, 0, 1) * (m.by.me ? 1 : 0.6 + 0.4 * this.rival.hurt), m.p, m.by, 'missile'); if (why !== 'hit') o.dodged++; }
+  boom(m, why) { const M = RULES.missile; m.dead = true; this.say({ is: 'boom', who: m.by, m, why, p: [...m.p] }); const o = m.at, d = dist(m.p, o.p) - o.r; if (why !== 'window' && d < M.blast) this.hurt(o, M.hurt * clamp(1.25 - d / M.blast, 0, 1) * (m.by.me ? 1 : 0.6 + 0.4 * this.rival.hurt), m.p, m.by, 'missile'); if (why !== 'hit' && !m.rocket) o.dodged++; }
 
   // a hit: at is where, in the world
   hurt(f, n, at, by, how) {
@@ -147,7 +148,7 @@ export class Fight {
 
   // ---- what the two flights tell
   threaded(f, w) {
-    for (const m of this.missiles) if (m.at === f && !m.snag && !m.blind) { m.snag = { c: w.c, t: m.age }; f.shaken = (f.shaken || 0) + 1; this.say({ is: 'shaken', who: f, m, w }); }
+    for (const m of this.missiles) if (m.at === f && !m.snag && !m.blind && !m.rocket) { m.snag = { c: w.c, t: m.age }; f.shaken = (f.shaken || 0) + 1; this.say({ is: 'shaken', who: f, m, w }); }
     if (!this.live || f.out) return; const k = (f.me ? 'm' : 'f') + w.i, was = this.given.get(k); if (was !== undefined && this.t - was < RULES.window.again) return; this.given.set(k, this.t); const P = f.parts, got = []; if (f.heat > 0.05 || f.jam > 0) got.push('cool'); f.heat = f.jam = 0; if (f.missiles < RULES.missile.max) { f.missiles++; got.push('missile'); }
     if (f.hull < 100) { f.hull = Math.min(100, f.hull + RULES.window.hull); got.push('hull'); } let b = 1, at = -1; P.prop.forEach((v, i) => { if (v < b) { b = v; at = i; } }); let part = at < 0 ? null : 'prop'; for (const x of ['video', 'battery', 'gun']) if (P[x] < b) { b = P[x]; part = x; } if (part) { if (part === 'prop') P.prop[at] = 1; else P[part] = 1; f.wear(); got.push(part); } this.say({ is: 'supply', who: f, w, got });
   }

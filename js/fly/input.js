@@ -32,7 +32,7 @@ if (typeof addEventListener === 'function') {
   });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 }
-const KEYHIT = { fire: ['Space'], missile: ['KeyE', 'KeyF', 'ShiftRight'], go: ['Enter', 'Space'], back: ['Escape'], reset: ['KeyR'], view: ['KeyV'], mode: ['KeyM'], hide: ['KeyH'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'] };
+const KEYHIT = { fire: ['Space'], missile: ['KeyE', 'KeyF', 'ShiftRight'], go: ['Enter', 'Space'], back: ['Escape'], reset: ['KeyR'], view: ['KeyV'], mode: ['KeyM'], hide: ['KeyH'], lock: ['KeyL'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'] };
 const kb = { roll: 0, pitch: 0, yaw: 0, thr: 0 }, FLY = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 // ---------- radios ----------

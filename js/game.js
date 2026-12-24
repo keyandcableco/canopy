@@ -20,7 +20,7 @@ const Q = new URLSearchParams(location.search), $ = id => document.getElementByI
 
 // ---------------------------------------------------------------- settings
 const slow = () => { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''; g.getExtension('WEBGL_lose_context')?.loseContext(); return /intel|llvmpipe|swiftshader/i.test(n); } catch { return false; } };
-const S = Object.assign({ view: 'fpv', tilt: 15, blades: 3, vol: 0.7, osd: true }, load('set') || {}); S.flight = Object.assign({ radio: 'level', pad: 'easy', keys: 'easy' }, S.flight); S.fight = Object.assign({ rival: 'rookie', damage: 'parts', goal: 5 }, S.fight); S.auto = Object.assign({ radio: true, pad: false, keys: false }, S.auto);      // auto: the guns fire by themselves when they are on target (a radio has no triggers)
+const S = Object.assign({ view: 'fpv', tilt: 15, blades: 3, vol: 0.7, osd: true }, load('set') || {}); S.flight = Object.assign({ radio: 'level', pad: 'easy', keys: 'easy' }, S.flight); S.fight = Object.assign({ rival: 'rookie', damage: 'parts', goal: 5, lock: true }, S.fight); S.auto = Object.assign({ radio: true, pad: false, keys: false }, S.auto);      // auto: the guns fire by themselves when they are on target (a radio has no triggers)
 const card = slow() ? 'slow' : 'fast'; S.picture = Object.assign({ slow: 'low', fast: 'high' }, S.picture); let quality = Q.get('q') || S.picture[card];      // chosen apart for each graphics card, as serve.py --intel shares these settings
 const keep = () => save('set', S), cycle = (list, now, d) => list[(list.indexOf(now) + d + list.length) % list.length], nameOf = (list, id) => list.find(x => x.id === id).name;
 const NOTES = { 1: 'Left stick: yaw and pitch. Right stick: roll and throttle.', 2: 'Left stick: yaw and throttle. Right stick: roll and pitch.', 3: 'Left stick: roll and pitch. Right stick: yaw and throttle.', 4: 'Left stick: roll and throttle. Right stick: yaw and pitch.' }, WORDS = { 2: 'Two blades', 3: 'Three blades', 4: 'Four blades' };
@@ -30,6 +30,7 @@ const rows = [
   { id: 'rival', label: 'Rival', value: () => nameOf(RIVALS, S.fight.rival), turn: d => setFight('rival', pickOf(RIVALS, S.fight.rival, d)), note: () => RIVALS.find(r => r.id === S.fight.rival).note + '.' + (fight && fight.rival.id !== S.fight.rival ? ' From the next fight on.' : ''), when: duel },
   { id: 'damage', label: 'Damage', value: () => nameOf(DAMAGE, S.fight.damage), turn: d => setFight('damage', pickOf(DAMAGE, S.fight.damage, d)), note: () => DAMAGE.find(r => r.id === S.fight.damage).note + '.' + (fight && fight.damage !== S.fight.damage ? ' From the next fight on.' : ''), when: duel },
   { id: 'goal', label: 'First to', value: () => String(S.fight.goal), turn: d => setFight('goal', cycle(GOALS, S.fight.goal, d)), note: () => fight && fight.goal !== S.fight.goal ? 'From the next fight on.' : '', when: duel },
+  { id: 'lock', label: 'Auto-lock', value: () => S.fight.lock ? 'On' : 'Off', turn: () => setLock(), note: () => S.fight.lock ? 'The guns turn a little after the rival, and missiles lock on to it.' : 'You aim. The guns and missiles go straight where the camera looks.', when: duel },
   { id: 'auto', label: 'Guns', value: () => S.auto[kind] ? 'By themselves' : 'My trigger', turn: () => { S.auto[kind] = !S.auto[kind]; keep(); }, note: () => S.auto[kind] ? 'They fire whenever they are on target. Missiles too, once locked.' : kind === 'pad' ? 'Right trigger fires, left trigger sends a missile.' : kind === 'keys' ? 'Space fires, E sends a missile.' : 'Needs a radio with a switch set up for it.', when: duel },
   { id: 'mode', label: 'Flight mode', value: () => nameOf(FLIGHTS, flight.flight), turn: d => setMode(cycle(FLIGHTS.map(f => f.id), flight.flight, d)), note: () => FLIGHTS.find(f => f.id === flight.flight).note + '.' },
   { id: 'sticks', label: 'Sticks', value: () => 'Mode ' + Input.mode, turn: d => Input.setMode(cycle([1, 2, 3, 4], Input.mode, d)), note: () => NOTES[Input.mode] + ' For game pads; a radio has its own mode.' },
@@ -70,6 +71,7 @@ function fit() { const k = Math.min(1, Math.sqrt(1920 * 1080 / (innerWidth * inn
 function setMode(id) { if (id === flight.flight) return; flight.setFlight(id); S.flight[kind] = id; keep(); }
 function setView(v) { if (v === S.view) return; S.view = v; keep(); cut(); }
 function setTilt(d) { S.tilt = clamp(d, -20, 60); craft.setTilt(S.tilt); keep(); dirty = 12; }
+function setLock() { setFight('lock', !S.fight.lock); if (fight) fight.autolock = S.fight.lock; }
 function setBlades(n) { S.blades = n; flight.setBlades(n); craft.setBlades(n); sound.setBlades(n); keep(); dirty = 12; }
 function setVol(v) { S.vol = Math.round(clamp(v, 0, 1) * 10) / 10; sound.volume(S.vol); keep(); }
 async function setQuality(q) { quality = S.picture[card] = q; keep(); await stage.setQuality(q); cut(); }
@@ -118,7 +120,7 @@ function play(dt) {
 }
 const HANDS = { guns: false, missile: false, auto: false, tilt: 15 };
 let gate = 'ready'; const BOT = { live: true, gate: 'ready', hit: {}, st: null };
-function act(h) { if (h.back) { pause(); return; } if (h.view) setView(cycle(VIEWS.map(v => v.id), S.view, 1)); if (h.mode) { setMode(cycle(FLIGHTS.map(f => f.id), flight.flight, 1)); sound.click(true); hud.say(nameOf(FLIGHTS, flight.flight), '', 1.2); } if (h.reset && !(fight && kind === 'radio')) again(); if (h.hide) { S.osd = hud.toggle(); keep(); } }
+function act(h) { if (h.back) { pause(); return; } if (h.view) setView(cycle(VIEWS.map(v => v.id), S.view, 1)); if (h.mode) { setMode(cycle(FLIGHTS.map(f => f.id), flight.flight, 1)); sound.click(true); hud.say(nameOf(FLIGHTS, flight.flight), '', 1.2); } if (h.reset && !(fight && kind === 'radio')) again(); if (h.lock && fight) { setLock(); sound.click(S.fight.lock); hud.say(S.fight.lock ? 'AUTO-LOCK ON' : 'AUTO-LOCK OFF', '', 1.2); } if (h.hide) { S.osd = hud.toggle(); keep(); } }
 function paused(dt) { const at = state; if (state === 'result') t += dt; Input.each(key => { if (state !== at) return; const i = Input.read(key, dt), h = i.hit; const dir = i.nav || (h.up ? 1 : h.right ? 2 : h.down ? 3 : h.left ? 4 : 0); if (dir) { menu.nav(dir); sound.click(dir < 3); } if ((h.back || h.cancel || i.navBack) && state === 'pause') resume(); else if (h.go || i.navPick) menu.pick(); }); }
 
 // where the camera is and how good its picture
@@ -143,7 +145,7 @@ canvas.addEventListener('webglcontextlost', () => { if (gone) return; gone = tru
 
 const GAME = window.GAME = {
   bot: null, hold: false, tilted: false, S, hud, eye, menu, L, Input, get flight() { return flight; }, get stage() { return stage; }, get sound() { return sound; }, get craft() { return craft; }, get state() { return state; }, get line() { return line; }, get J() { return J; }, get t() { return t; },
-  start: what => start('keys', 'keys', what), get fight() { return fight; }, get fx() { return fx; }, get noises() { return noises; }, get display() { return display; }, pause, resume, again, setView, setMode, setTilt, setBlades, setQuality, step,
+  start: what => start('keys', 'keys', what), get fight() { return fight; }, get fx() { return fx; }, get noises() { return noises; }, get display() { return display; }, pause, resume, again, setView, setMode, setTilt, setBlades, setQuality, setLock, step,
   // flies on by itself for so many seconds, then draws: for pictures and tests
   run(secs) { GAME.hold = true; document.body.classList.add('still'); const n = Math.max(1, Math.round(secs * 60)); for (let i = 0; i < n; i++) { step(1 / 60, i > n - 25); if (i <= n - 25 && state !== 'pause') view(1 / 60); } return { state, p: flight.pose.p.map(v => +v.toFixed(2)), v: +Math.hypot(...flight.quad.v).toFixed(2), flight: flight.state, found: flight.found, streak: flight.streak }; },
   // a robot on the sticks, in Easy, along the tour
