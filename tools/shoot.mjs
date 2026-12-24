@@ -35,6 +35,7 @@ try {
   const t = real ? (await send('Target.getTargets', {}, null)).targetInfos.find(t => t.type === 'page') : await send('Target.createTarget', { url: 'about:blank' }, null); S = (await send('Target.attachToTarget', { targetId: t.targetId, flatten: true }, null)).sessionId;
   await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable'); if (!real) await send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false });
   const run = async js => { const r = await send('Runtime.evaluate', { expression: `(async()=>{ return await (${js}); })()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
+  if (!real) await send('Page.addScriptToEvaluateOnNewDocument', { source: 'navigator.getGamepads = () => []' });      // a hidden page hears a real game pad too: its buttons would press the test's menus
   const t0 = Date.now(); await send('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}/${page}` });
   for (;;) { await sleep(150); let r = false; try { r = await run('window.READY === true'); } catch { /* still loading */ } if (r) break; if (Date.now() - t0 > wait * 1000) throw new Error(`window.READY was not true after ${wait} s`); }
   console.log(`ready in ${((Date.now() - t0) / 1000).toFixed(1)} s`); const frames = () => run('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))');
