@@ -31,11 +31,11 @@ export function thrFor(q, f, g) {
 function breeze(x, y, z, t, o) { const k = 0.12 + Math.min(0.3, y * 0.012); o[0] = k * Math.sin(t * 0.31 + x * 0.05 + z * 0.02); o[1] = k * 0.35 * Math.sin(t * 0.47 + x * 0.03); o[2] = k * Math.sin(t * 0.23 + z * 0.06 + 2); }
 
 export class Flight {
-  // spec: the craft's numbers. bounds: where it may fly (js/fly/bounds.js). endless: a pack that never runs down. room, brisk: a safe spot is clear by so many metres, and is not taken at more than so many m/s
+  // spec: the craft's numbers. bounds: where it may fly (js/fly/bounds.js). endless: a pack that never runs down, real: one that can run out. room, brisk: a safe spot is clear by so many metres, and is not taken at more than so many m/s
   constructor(jungle, o = {}) {
     this.spec = o.spec || CRAFT.spec; this.haven = null; this.lock = false; this.stay = false;      // haven: where a fight puts you back; lock: hangs until it says go; stay: lost the fight, so no coming back
     this.bounds = o.bounds || (jungle.mid ? river(jungle) : round(jungle)); this.top = this.bounds.top; this.room = o.room || 0.5; this.brisk = o.brisk || 16; this.left = 99; this.high = false; this.fall = TUMBLE;
-    this.J = jungle; this.flight = o.flight || 'easy'; this.blades = o.blades || 3; this.sprung = !!o.sprung; this.radio = !!o.radio; this.on = {}; this.st = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 };
+    this.J = jungle; this.flight = o.flight || 'easy'; this.blades = o.blades || 3; this.real = !!o.real; this.sprung = !!o.sprung; this.radio = !!o.radio; this.on = {}; this.st = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 };
     this.quad = new Quad(fitted(this.spec, this.blades), { solids: jungle.solids, gravity: 9.81, wind: breeze }); this.quad.endless = !!o.endless; this.pilot = new Pilot(this.quad); this.revs = this.quad.d.fullW / derive(this.spec).fullW;
     this.pose = { p: [0, 0, 0], q: [0, 0, 0, 1] }; this._was = new Float64Array(7); this._last = [0, 0, 0]; this._jam = [0, 0, 0]; this.spots = Array.from({ length: SPOTS }, () => ({ p: [0, 0, 0], yaw: 0, t: -1 })); this.home = { p: [...jungle.spawn.p], yaw: jungle.spawn.yaw, t: 0 };
     this.moving = jungle.changed !== undefined; this.seen = new Set(); this._list();      // moving: a river. seen: the windows found, by id
@@ -85,7 +85,7 @@ export class Flight {
     if (this.state === 'lost') { if (this.stateT > LOST && !this.stay) this.back(); return; }
     if (this.state === 'fly') this.time += dt;
     const push = this.bounds.push(q.p, q.v, PUSH); this.acc += dt; let n = Math.floor(this.acc / H); this.acc -= n * H; for (; n > 0; n--) { if (n === 1) this._save(); f.step(H, s); q.step(H, f.out); if (push) for (let i = 0; i < 3; i++) q.v[i] += PUSH[i] * H; } this._mix(clamp(this.acc / H, 0, 1));
-    if (q.soc < 0.3) q.soc = 0.3;            // the pack runs down as a real one does, but never out: nothing here makes you land
+    if (q.soc < 0.3 && !this.real) q.soc = 0.3;            // the pack runs down as a real one does, but never out: nothing here makes you land (but on the journey: js/journey/journey.js)
     if (q.bad || !Number.isFinite(q.p[0] + q.p[1] + q.p[2] + q.q[0] + q.q[3] + q.v[0] + q.v[1] + q.v[2] + q.w[0] + q.w[1] + q.w[2] + q.mw[0] + q.mw[1] + q.mw[2] + q.mw[3] + q.vb)) { this._heal(); return; }
     this._bumps(dt); if (this.state === 'tumble') { if (this.stateT > this.fall && !this.stay) this.back(); return; }
     this._windows(); this._trouble(dt); for (let i = 0; i < 3; i++) this._last[i] = q.p[i];
@@ -97,8 +97,8 @@ export class Flight {
     const q = this.quad; this.bump += dt; for (const h of q.hits) if (h.v > 0.5 && !(q.armed && this.pilot.landed)) { this.bump = 0; if (this.on.hit) this.on.hit(h.v, h.mat, h.p); } q.hits.length = 0;
     const k = q.knock; q.knock = 0; if (this.state !== 'fly') return; if (k > 0.6) { this.bump = 0; if (this.streak) { if (this.on.streak) this.on.streak(this.streak); this.streak = 0; } } if (k > HARD) this.crash('hit', k);
   }
-  // hit: something hard, down: on its back or wedged, water, range: out of the area, shot: in a fight (running: with a prop gone the other motors go on)
-  crash(why, v = 0, running = false) { if (this.state !== 'fly') return; const fall = why === 'hit' || why === 'down' || why === 'shot'; this.fall = why === 'shot' ? SHOT : TUMBLE; this.state = fall ? 'tumble' : 'lost'; this.why = why; this.stateT = 0; this.streak = 0; if (fall && !running) this.quad.crashed = true; if (this.on.crash) this.on.crash(why, v); }
+  // hit: something hard, down: on its back or wedged, water, range: out of the area, empty: the pack has run out, shot: in a fight (running: with a prop gone the other motors go on)
+  crash(why, v = 0, running = false) { if (this.state !== 'fly') return; const fall = why === 'hit' || why === 'down' || why === 'shot' || why === 'empty'; this.fall = why === 'shot' || why === 'empty' ? SHOT : TUMBLE; this.state = fall ? 'tumble' : 'lost'; this.why = why; this.stateT = 0; this.streak = 0; if (fall && !running) this.quad.crashed = true; if (this.on.crash) this.on.crash(why, v); }
   // back at a safe spot: the newest that is a second old and a few metres from where it went wrong (and still stands: a river is taken away behind you)
   back() {
     const p = this.quad.p, why = this.why, h = this.haven && this.haven(why); if (h) { for (const s of this.spots) s.t = -1; this.float(h.p, h.yaw); if (this.on.back) this.on.back(why); return; } let b = null; for (const s of this.spots) if (s.t >= 0 && this.t - s.t > 1.2 && Math.hypot(s.p[0] - p[0], s.p[1] - p[1], s.p[2] - p[2]) > 2.5 && this.bounds.spotOk(s.p) && (!b || s.t > b.t)) b = s;
@@ -134,3 +134,5 @@ export class Flight {
 
 // a flight up the river: the seven-inch, air that turns you back instead of an edge, a pack that never empties
 export const upriver = (R, o = {}) => new Flight(R, { spec: CRUISER.spec, endless: true, room: 0.65, brisk: 28, ...o });
+// and one with a pack that runs out, of so many mAh: the journey
+export const upstream = (R, mah, o = {}) => new Flight(R, { spec: { ...CRUISER.spec, batt: { ...CRUISER.spec.batt, mah } }, real: true, room: 0.65, brisk: 28, ...o });

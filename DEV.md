@@ -5,7 +5,7 @@ jungle to fly through, no enemies yet. If it isn't beautiful and smooth, we chan
 
 Plain JavaScript modules and three.js r160 (`vendor/three.module.min.js`), WebGL2 only (no WebGPU on this laptop), no build step, no npm packages. The flight code comes from `~/sky-sticks`.
 Run: `/usr/bin/python3 serve.py --open` (port 8794) starts Chrome on the NVIDIA card, on the screen with the highest refresh rate, and stops when the window is shut. How to play and what to change: `README.md`.
-The next mode, long range, is planned in `LONG-RANGE.md` (not built yet; studies and prototypes in `lab/long-range/`).
+The long-range modes are planned in `LONG-RANGE.md`: Cruise and the journey are built, the gap run is not (studies and prototypes in `lab/long-range/`).
 
 ## Greg decided (2026-12-24)
 - Real quad physics with a bit more power than life. Solo first. Both kinds of damage later (hits knock out a prop or the video feed; or a plain health bar), as a choice.
@@ -124,7 +124,7 @@ begin; count { n }; go; round { b }; strike { p, d } (a round on wood); knock { 
 **Budget** for everything a fight adds, on this laptop: 1.2 ms of GPU, 1.5 ms of JavaScript a frame, no garbage in the steady state, no hitch at the first shot or burst (make and draw everything once while loading).
 
 ## The river (long range), step 2: Cruise
-Plan: `LONG-RANGE.md`. Studies and prototypes: `lab/long-range/` (`studies.md` has the measurements). Built 2026-12-24: one endless river you can fly as **Cruise**. No masts, battery, link, storm or characters yet, but nothing here may stand in their way.
+Plan: `LONG-RANGE.md`. Studies and prototypes: `lab/long-range/` (`studies.md` has the measurements). Built 2026-12-24: one endless river you can fly as **Cruise**. No storm or characters yet, but nothing here may stand in their way.
 The round jungle and the dogfight stay exactly as they are: same picture, same hash from `tools/test-grow.mjs`, same results from `tools/test-fly.mjs` and `tools/test-fight.mjs`.
 
 **Places are numbers in true metres everywhere in JavaScript**, however far out (y up, you fly towards -z along `x = mid(z)`; piece k holds z from -(k+1)*60 to -k*60). Only the card gets small numbers: positions relative to a piece, and a render origin that moves in steps of 256 m.
@@ -163,6 +163,25 @@ A tree may know its neighbours only while it grows (`t.nb`, cleared in piece.js 
 A character for a stretch of land (a gorge, a hall) goes in as `mood(z, usual)` to `Country` and `Grower`; a function cannot be posted to the worker, so river.js and river-worker.js will have to agree on it by name.
 
 **Budget** on this laptop: 60 frames a second at 25 m/s, no frame over 33 ms, main thread under 4 ms, the worker under half a core, card memory under 2.5 GB and flat over 20 km.
+
+## The journey (long range), step 3
+Built 2026-12-24. The same river with masts to light, a link that breaks up, a pack that empties, camps, and a place that is remembered. One evening's end is the next evening's start. Rules and numbers: `TUNE` in js/journey/journey.js.
+
+| Part | Files |
+|---|---|
+| where masts and camps stand | js/grow/country.js: `LEG` (pieces from mast to mast), `STAGE` (masts from camp to camp), `CAMP`, `post(k)`, `mastTree(k)`, `level(z)`; js/grow/piece.js `stand()`: what of them one can hit, and `DECK`, `CRATES`, `TARP` |
+| the rules | js/journey/journey.js `Journey` (no picture, runs in Node), js/journey/link.js `link(p, aerial, H)` in decibels; js/fly/flight.js `upstream()`; js/fly/course.js `Traveller` (the robot) |
+| what is seen and heard | js/journey/posts.js (lamps, box, deck: guests of the stage), snow in js/render/post.js (`fx.snow`), `_trip` in js/hud.js, `trip` in js/fight/display.js, `beacon`, `linking`, `mast`, `pack`, `low` in js/sound.js |
+| the page | js/game.js: `trip` (the Journey or null), `TRIP` (what happens when), `along`, `home`, `onwards`; saved under `trip` in localStorage, by river seed; `bed` is the river one has |
+
+- A piece carries `piece.post`: null, or `{ k, m, camp, pole, p (the lamp), out (from the trunk to the way), foot, top (the aerial), R, cable, pad: { p, f (up the river), side } }`, true metres. Mast m is in piece m * LEG; m % STAGE === 0 is a camp, mast 0 the first one. At most one stands on the river at a time, so posts.js has one of each and moves it.
+- `mastTree` plants a giant for the lamp before the other trees, like those of the gaps, at least 8 m from a gap. If there is no room for one the lamp stands on a pole (never seen so far).
+- At a camp the easy way comes down low, there is no gap within 20 m, no tree within 7.5 m, the ground is cut level, and the sun falls on the deck.
+- **Marks:** where a crash puts you back is the easy way every third piece from a mast on (180 m), never just before a gap, with the charge you had there. More than three pieces back the river no longer stands.
+- **The link** is asked of the two nearest lit masts. `Country.bare` is the ground without the stream, quick enough for 28 looks a frame. The snow is held at 0.4 from 30 to 14 m before a gap.
+- **After the last camp** (`J.free`) there is no link, pack or goal. The river goes on.
+- `node tools/test-journey.mjs [--long] [--seed 7]` checks all of it. A river may only go into `RIVERS` (js/game.js) after it passed with `--long`.
+- `view.html?river=1&k=12` with `--do "MAST(1, back, side, up)"` takes a picture at a mast or camp; `LIT = false` before it lets the lamp blink.
 
 ## Pictures and timing
 A fight, in pictures: `index.html?q=high` with `--do "GAME.start('fight'),GAME.robot(6,true),GAME.run(8)" /abs/a.png` (a robot flies you round the easy way and shoots when it can; `GAME.run(s)` flies on s seconds and draws).

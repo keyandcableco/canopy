@@ -66,7 +66,21 @@ export class Cruiser extends Racer {
     this.asked = sp * sp * this.bend(bi) / 9.81; if (this.asked > this.worst) this.worst = this.asked;
     // the flight controller gets to a new speed in a third of a second: ask now for the way the line runs then, and pull back to the line where it is
     const n = Math.max(3, Math.round(sp * 0.36 / L.gap)), a = L.at(bi), b = L.at(bi + n - 2), c = L.at(bi + n + 2), dx = c[0] - b[0], dy = c[1] - b[1], dz = c[2] - b[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, pull = 1.5, cx = clamp((a[0] - p[0]) * pull, -4, 4), cy = clamp((a[1] - p[1]) * pull, -3, 3), cz = clamp((a[2] - p[2]) * pull, -4, 4);
-    const wx = dx / l * v + cx, wy = dy / l * v + cy, wz = dz / l * v + cz, psi = q.heading(), sn = Math.sin(psi), cs = Math.cos(psi), e = wrap(Math.atan2(-dx, -dz) - psi); st.roll = clamp((wx * cs - wz * sn) / f.speed, -1, 1); st.pitch = clamp((-wx * sn - wz * cs) / f.speed, -1, 1); st.yaw = clamp(-e * 2, -1, 1);
+    return this.toward(dx / l * v + cx, dy / l * v + cy, dz / l * v + cz, dx, dz);
+  }
+  // the sticks for a speed it wants (true directions), looking along (dx, dz)
+  toward(wx, wy, wz, dx, dz) {
+    const { q, f, st } = this, psi = q.heading(), sn = Math.sin(psi), cs = Math.cos(psi), e = wrap(Math.atan2(-dx, -dz) - psi); st.roll = clamp((wx * cs - wz * sn) / f.speed, -1, 1); st.pitch = clamp((-wx * sn - wz * cs) / f.speed, -1, 1); st.yaw = clamp(-e * 2, -1, 1);
     const dead = 0.12, k = wy > 0 ? wy / f.climb : wy / (f.climb * 0.7); st.thr = 0.5 + 0.5 * clamp(Math.abs(k) < 0.02 ? 0 : Math.sign(k) * (dead + (1 - dead) * Math.abs(k)), -1, 1); return st;
+  }
+}
+
+// It on the journey (js/journey/journey.js): slow past a mast that is still dark, and down on the deck of a camp for a fresh pack
+export class Traveller extends Cruiser {
+  constructor(quad, pilot, line, o = {}) { super(quad, pilot, line, o); this.J = o.journey; this.cruise = this.speed; this.hop = false; }
+  step(dt) {
+    const J = this.J, p = this.q.p; let v = this.cruise, pad = null; for (const P of J.posts.values()) { if (J.free || P.m > J.last) break; const d = P.p[2] - p[2], h = Math.hypot(P.p[0] - p[0], d), dark = !J.lit(P.m), camp = P.pad && P.m > 0 && J.served !== P.m && J.soc < 0.95; if (d < 14 && h < 60 && (dark || camp)) v = Math.min(v, h < 35 ? 7.5 : 11); if (camp && (h < 9 || this.hop)) pad = P.pad; }
+    this.speed = v; this.hop = !!pad; if (!pad) return super.step(dt);
+    const f = this.f, c = pad.p, x = c[0] - p[0], z = c[2] - p[2], h = Math.hypot(x, z), far = Math.min(4, h * 0.9) / (h || 1), y = c[1] + (h < 0.7 ? 0.5 : 1.6) - p[1]; f.speed = 6; f.tilt = 35; f.climb = 4; f.yawMax = 200; return this.toward(x * far, clamp(y * 1.2, -1.2, 1.5), z * far, pad.f[0], pad.f[1]);
   }
 }

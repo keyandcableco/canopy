@@ -1,8 +1,8 @@
 # Canopy
 
-Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines leave, fight a rival quad among the trees, or cruise up a river that has no end. It runs in Chrome on this laptop; nothing is uploaded anywhere.
+Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines leave, fight a rival quad among the trees, or fly up a river that has no end: from camp to camp on one battery at a time, or just for the ride. It runs in Chrome on this laptop; nothing is uploaded anywhere.
 
-Three ways to play: a dogfight against one rival, free flight in the same patch of jungle, and Cruise. A long-range journey and a gap run along the river come next (`LONG-RANGE.md`).
+Four ways to play: a dogfight against one rival, free flight in the same patch of jungle, the journey up the river, and Cruise. Different places and light along the river, and a gap run, come next (`LONG-RANGE.md`).
 
 ## Play
 
@@ -27,7 +27,7 @@ It opens full screen on the NVIDIA card, on whichever screen has the higher refr
 | Send a missile | E | left trigger | C1 on the DJI controller, or by itself |
 | Auto-lock on and off | L | L on the keyboard | L on the keyboard |
 
-On the title, up and down choose between the dogfight, free flight and Cruise, left and right the rival. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
+On the title, up and down choose between the dogfight, free flight, the journey and Cruise, left and right the rival. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
 
 Propellers, camera tilt, stick mode and sound are in the pause menu. A radio must show its throttle at the bottom once before it may fly.
 
@@ -44,6 +44,17 @@ First to 3, 5 or 10. The rival comes in three kinds: the Rookie, the Veteran (ge
 In the pause menu: the rival, what damage does (parts break, or a plain health bar), how many points win, auto-lock, and whether the guns fire by themselves. Rival, damage and points count from the next fight on.
 
 With auto-lock on, your guns turn a few degrees after the rival and missiles home in on it. With it off, both go straight where the camera looks. The rival always locks on.
+
+## The journey
+
+Up the river in the long-range seven-inch, camp by camp. The first river has 36 stops in three stages of 8.6 kilometres, about ten minutes of clean flying each. "The journey" is on the title and in the pause menu.
+
+- **Masts.** Every 720 metres a lamp hangs on a big tree beside the stream, blinking amber. Stay within 12 metres for two seconds and it lights: the picture is clean again, and that is where you go on from next time.
+- **The picture** comes from the masts you lit. Far out and low under the leaves it breaks up, first sparks, then no colour, then snow. Climbing always brings it back. A second without any and you are put back where it was last clean.
+- **The pack is real.** Bottom left: how much is left and how many kilometres that is, the way you fly. Top left: how far to the next camp and back to the last one.
+- **Camps.** Every twelfth stop is a deck over the stream. Come down on it, or hover just over it, for a fresh pack.
+- **A crash** costs the last 100 to 200 metres, and the pack is what it was there. **An empty pack** puts you back at the last camp with a full one. Lit masts stay lit.
+- **In the pause menu:** back to the camp, start again (all masts dark), and after the third camp another river.
 
 ## Cruise
 
@@ -70,6 +81,7 @@ There are 39 gaps on three routes. The easy one is a loop: the next gap is alway
 - `js/render/stage.js`, `LOOK`: sunlight, mist, exposure, colour.
 - `js/fight/fight.js`, `RULES` and `RIVALS`: guns, missiles, and how good each rival is. Check a change with `node tools/test-fight.mjs`.
 - `js/fight/noises.js`, `MIX`: how loud each sound of the fight is.
+- `js/journey/journey.js`, `TUNE`: how big the pack is, how long a lamp takes, when the snow begins. `js/journey/link.js`: how far the picture reaches. Check a change with `node tools/test-journey.mjs`.
 - `js/fly/craft-spec.js`: the quad's weight, motors and rates.
 - `js/grow/plants.js`: how full the forest floor is (`soft`).
 
@@ -87,6 +99,12 @@ Whole fights between robot pilots, about five minutes:
 
 ```bash
 node tools/test-fight.mjs
+```
+
+The journey: the link, the pack, and a robot lighting three masts (add `--long` for all three stages; about eight minutes):
+
+```bash
+node tools/test-journey.mjs
 ```
 
 The river as it grows, and a robot flying up it (add `--long` for ten kilometres; about 15 minutes):

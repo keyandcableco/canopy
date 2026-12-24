@@ -1,16 +1,16 @@
 // Canopy — js/game.js: puts it all on the page: loads the jungle, the title over the tour, then you hang at the start and fly. The loop, the settings, what is seen and
 // heard when something happens. The flying itself is js/fly/flight.js, the camera js/fly/eye.js.
-// There are two worlds: the round jungle (J), for free flight and the dogfight, and the river (R, js/grow/river.js), for Cruise, in the seven-inch. One at a time is on the card; travel() goes over.
+// There are two worlds: the round jungle (J), for free flight and the dogfight, and the river (R, js/grow/river.js), in the seven-inch: for the journey (trip, js/journey/journey.js) and for Cruise. One at a time is on the card; travel() goes over.
 // All places here are true metres; only what is handed to the stage has its origin taken off (O, from stage.follow).
-//   ?plain  the grey stand-in forest       ?q=high|low  quality for this visit       ?seed=n       ?auto  straight into the air (tests and pictures)       ?auto=fight  straight into a fight, ?auto=cruise up the river
+//   ?plain  the grey stand-in forest       ?q=high|low  quality for this visit       ?seed=n       ?auto  straight into the air (tests and pictures)       ?auto=fight  straight into a fight, ?auto=cruise or journey up the river
 // window.GAME is there for tests: GAME.bot(flight, dt) gives the sticks; GAME.hold = true stops the loop, then GAME.run(seconds) flies on and draws one picture.
 import { SEED } from './const.js';
-import { Flight, FLIGHTS, upriver } from './fly/flight.js';
+import { Flight, FLIGHTS, upriver, upstream } from './fly/flight.js';
 import { Eye, VIEWS } from './fly/eye.js';
 import { Input, ORDERS } from './fly/input.js';
 import { Menu } from './fly/menu.js';
 import { load, save } from './fly/store.js';
-import { Racer, loopLine, nearestOn, Riverline, Cruiser } from './fly/course.js';
+import { Racer, loopLine, nearestOn, Riverline, Cruiser, Traveller } from './fly/course.js';
 import { CRAFT, CRUISER } from './fly/craft-spec.js';
 import { Craft } from './craft.js';
 import { Hud } from './hud.js';
@@ -20,6 +20,8 @@ import { Nav } from './fight/nav.js';
 import { FightFx } from './fight/fx.js';
 import { Noises } from './fight/noises.js';
 import { Display } from './fight/display.js';
+import { Journey, TUNE, STAGE, LAST } from './journey/journey.js';
+import { Posts } from './journey/posts.js';
 const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id), clamp = (v, a, b) => v < a ? a : v > b ? b : v, painted = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
 // ---------------------------------------------------------------- settings
@@ -29,7 +31,9 @@ const card = slow() ? 'slow' : 'fast'; S.picture = Object.assign({ slow: 'low', 
 const keep = () => save('set', S), cycle = (list, now, d) => list[(list.indexOf(now) + d + list.length) % list.length], nameOf = (list, id) => list.find(x => x.id === id).name;
 const NOTES = { 1: 'Left stick: yaw and pitch. Right stick: roll and throttle.', 2: 'Left stick: yaw and throttle. Right stick: roll and pitch.', 3: 'Left stick: roll and pitch. Right stick: yaw and throttle.', 4: 'Left stick: roll and throttle. Right stick: yaw and pitch.' }, WORDS = { 2: 'Two blades', 3: 'Three blades', 4: 'Four blades' };
 const auto = () => kind === 'radio' || !!S.auto[kind], pickOf = (list, now, d) => cycle(list.map(x => x.id), now, d), duel = () => !!fight, setFight = (k, v) => { S.fight[k] = v; keep(); }, round = () => !R;
-const seed = +(Q.get('seed') || SEED), reached = () => (load('river') || {})[seed] || 0, keepRiver = k => save('river', { ...load('river'), [seed]: k }), km = k => (k * PIECE / 1000).toFixed(1);      // how far up the river you have been, in its pieces
+const RIVERS = [SEED, 11, 3];      // the rivers one can have, by seed: a robot flew each of them to the third camp (tools/test-journey.mjs --long)
+const seed = +(Q.get('seed') || SEED), bed = () => +(Q.get('seed') || load('bed') || RIVERS[0]), reached = () => (load('river') || {})[bed()] || 0, keepRiver = k => save('river', { ...load('river'), [bed()]: k }), km = k => (k * PIECE / 1000).toFixed(1);      // how far up the river you have been, in its pieces
+const saved = () => (load('trip') || {})[bed()] || null, keepTrip = s => save('trip', { ...load('trip'), [bed()]: s && { ...s, lit: { ...s.lit } } }), masts = () => { const s = saved(); return s ? Object.keys(s.lit).filter(m => +m).length : 0; }, some = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');      // the journey: where you are on it, and how many masts you have lit
 const rows = [
   { id: 'resume', label: 'Resume' },
   { id: 'rival', label: 'Rival', value: () => nameOf(RIVALS, S.fight.rival), turn: d => setFight('rival', pickOf(RIVALS, S.fight.rival, d)), note: () => RIVALS.find(r => r.id === S.fight.rival).note + '.' + (fight && fight.rival.id !== S.fight.rival ? ' From the next fight on.' : ''), when: duel },
@@ -45,16 +49,19 @@ const rows = [
   { id: 'blades', label: 'Propellers', value: () => WORDS[S.blades], turn: d => setBlades(cycle([2, 3, 4], S.blades, d)), note: () => ({ 2: 'Less push, quicker to spin up, slides further.', 3: 'What it was built with.', 4: 'More push and grip, slower to spin up.' })[S.blades], when: round },
   { id: 'quality', label: 'Picture quality', value: () => quality === 'low' ? 'Low' : 'High', turn: () => setQuality(quality === 'low' ? 'high' : 'low'), note: () => quality === 'low' ? 'Plainer and lighter.' : 'For the NVIDIA card.' },
   { id: 'vol', label: 'Sound', value: () => S.vol ? Math.round(S.vol * 100) + '%' : 'Off', turn: d => setVol(S.vol + d * 0.1) },
-  { id: 'again', label: 'Start again', note: () => R && reached() ? `Back to where the river begins. You have come to kilometre ${km(reached())}.` : '' },
+  { id: 'camp', label: 'Back to the camp', note: () => 'To the last camp, with a fresh pack. The masts you lit stay lit.', when: () => !!trip && !trip.free, sure: () => trip.down > 0.3 ? `It is ${trip.down.toFixed(1)} km back. Pick it once more to go.` : null },
+  { id: 'again', label: 'Start again', note: () => trip ? `Back to the first camp${masts() ? `, with all ${some(masts(), 'mast')} dark again` : ''}.` : R && reached() ? `Back to where the river begins. You have come to kilometre ${km(reached())}.` : '', sure: () => trip && masts() ? `This puts out ${masts() === 1 ? 'the mast' : `all ${masts()} masts`} you lit. Pick it once more to do it.` : null },
+  { id: 'river', label: 'Another river', note: () => 'The same jungle, another valley, and masts that nobody has lit.', when: () => !!trip && trip.free && !Q.has('seed') },
   { id: 'fight', label: 'Dogfight', when: () => !fight },
   { id: 'free', label: 'Free flight', when: () => !!fight || !!R },
-  { id: 'cruise', label: 'Cruise the river', when: round, hint: () => reached() ? `On from kilometre ${km(reached())}` : 'No end, and no hurry', note: () => reached() ? `On from kilometre ${km(reached())}.` : 'A jungle river without an end, in a bigger, calmer quad.' }
+  { id: 'journey', label: 'The journey', when: () => !trip, hint: () => { const s = saved(), n = masts(); return !s || !n && !s.secs ? 'Light the masts, camp by camp' : s.done ? 'All the way up' : s.at ? s.at % STAGE ? `On from mast ${s.at}` : `On from camp ${s.at / STAGE}` : 'On from the first camp'; }, note: () => `${some(LAST, 'mast')} to light up the river, ${LAST / STAGE} camps with a fresh pack, and a picture that lasts from one mast to the next.` },
+  { id: 'cruise', label: 'Cruise the river', when: () => !R || !!trip, hint: () => reached() ? `On from kilometre ${km(reached())}` : 'No end, and no hurry', note: () => reached() ? `On from kilometre ${km(reached())}.` : 'A jungle river without an end, in a bigger, calmer quad.' }
 ];
 
 // ---------------------------------------------------------------- what there is
-const canvas = $('view'), hud = new Hud($('osd')), eye = new Eye(), menu = new Menu($('ui'), rows, { pick: id => { if (state === 'result') state = 'pause'; if (id === 'resume') resume(); if (id === 'again') { resume(); again(); } if (id === 'fight' || id === 'free' || id === 'cruise') play_(id); }, play: id => start(startKey || 'keys', startKind || 'keys', id) }), L = { fpv: 0, blur: 0, noise: 0, static: 0 };
+const canvas = $('view'), hud = new Hud($('osd')), eye = new Eye(), menu = new Menu($('ui'), rows, { pick: id => { if (state === 'result') state = 'pause'; if (id === 'resume') resume(); if (id === 'again') { resume(); again(); } if (id === 'fight' || id === 'free' || id === 'cruise' || id === 'journey') play_(id); if (id === 'camp') { resume(); home(); } if (id === 'river') another(); }, alone: round, play: id => start(startKey || 'keys', startKind || 'keys', id) }), L = { fpv: 0, blur: 0, noise: 0, static: 0, snow: 0 };
 let stage, J, flight, craft, line, sound, state = 'load', dev = 'keys', kind = 'keys', t = 0, last = 0, glitch = 0, ramp = 1, clicked = false, frozen = false, dirty = 0, picks = {}, flick = 0, flickT = 0, gone = false, fight = null, fx, noises, display, held = false;
-const PIECE = 60, HERE = [0, 0]; let R = null, O = HERE, crafts = {}, best = 0;      // best: the furthest piece of the river
+const PIECE = 60, HERE = [0, 0]; let R = null, trip = null, posts = null, homeT = 0, beepT = 0, linkT = 0, O = HERE, crafts = {}, best = 0;      // best: the furthest piece of the river
 if (!S.osd) hud.toggle();
 addEventListener('error', e => console.error('PAGE ' + e.message + ' ' + (e.filename || '') + ':' + e.lineno)); addEventListener('unhandledrejection', e => console.error('PAGE ' + (e.reason && e.reason.stack || e.reason)));
 
@@ -68,24 +75,27 @@ async function begin() {
   sound = new Sound(); await sound.begin(J, S.blades); sound.volume(S.vol); noises = new Noises(sound); fx = new FightFx(stage, J); display = new Display($('osd'), stage); menu.progress(0.97, 'Spinning up'); await painted(); if (J.routes) Nav.of(J);
   // the quad, and one picture of it now, so nothing is built in the middle of the first flight
   craft = crafts.five = new Craft(stage, S.blades); craft.setTilt(S.tilt); stage.scene.add(craft.root); view(0.016); glance(); menu.progress(1); state = 'title'; eye.fresh = true; if (stage.snap) stage.snap();
-  Input.poll(); Input.moved(''); draw(0.016); await painted(); menu.show('title'); last = performance.now(); requestAnimationFrame(frame); if (Q.has('auto')) await start('keys', 'keys', { fight: 'fight', cruise: 'cruise' }[Q.get('auto')] || 'free'); window.READY = true;
+  Input.poll(); Input.moved(''); draw(0.016); await painted(); menu.show('title'); last = performance.now(); requestAnimationFrame(frame); if (Q.has('auto')) await start('keys', 'keys', ['fight', 'cruise', 'journey'].includes(Q.get('auto')) ? Q.get('auto') : 'free'); window.READY = true;
 }
 // one picture of the craft from behind, while a page covers it
-function glance() { craft.root.visible = true; eye.chase(0.016, flight.pose, flight.quad, flight.J.solids, aspect()); lens(0, 0); look(); craft.update(0, flight.pose, flight.quad.mw, O); stage.render(0.016, 0); craft.root.visible = false; }
-// to the river, from its piece k on, or back to the round jungle (null), behind the loading page. What was there before gives its memory back
-async function travel(k) {
-  duelOff(); sound.frame(0, null, eye.p, eye.yaw, false, 0, 1); noises.frame(0, null, null, eye.p, eye.yaw, false, 1); state = 'load'; hud.visible = false; craft.root.visible = false; menu.show('load'); menu.progress(0, k === null ? 'Back to the jungle' : 'Up the river'); await painted(); const part = (a, b, what) => x => menu.progress(a + (b - a) * clamp(x, 0, 1), what); if (R) { R.end(); R = null; }
+function glance() { craft.root.visible = true; eye.chase(0.016, flight.pose, flight.quad, flight.J.solids, aspect()); lens(0, 0); look(); craft.update(0, flight.pose, flight.quad.mw, O); if (R && posts) { stage.sparks?.clear(); stage.flashes?.clear(); posts.update(0.016, R, trip, eye.p, O); } stage.render(0.016, 0); craft.root.visible = false; }
+// to the river, from its piece k on (s: on the journey, from where that says), or back to the round jungle (null), behind the loading page. What was there before gives its memory back
+async function travel(k, s = null) {
+  duelOff(); sound.frame(0, null, eye.p, eye.yaw, false, 0, 1); noises.frame(0, null, null, eye.p, eye.yaw, false, 1); state = 'load'; hud.visible = false; craft.root.visible = false; menu.show('load'); menu.progress(0, k === null ? 'Back to the jungle' : 'Up the river'); await painted(); const part = (a, b, what) => x => menu.progress(a + (b - a) * clamp(x, 0, 1), what); if (R) { R.end(); R = null; trip = null; homeT = 0; }
   if (k !== null) {
-    const { River } = Q.has('plain') ? await import('./fly/stand-in.js') : await import('./grow/river.js'), N = new River({ seed, meshes: stage.meshes, surfaces: stage.assets?.json?.surfaces }); try { await N.begin(k, part(0.02, 0.6, 'Growing the banks')); await stage.setRiver(N, part(0.6, 0.94, 'Letting the light in')); } catch (e) { N.end(); throw e; }
-    R = N; best = k; flight = upriver(R, { flight: S.flight[kind], sprung: kind !== 'radio', radio: kind === 'radio' }); flight.on = ON; if (!crafts.seven) { crafts.seven = new Craft(stage, 3, true); stage.scene.add(crafts.seven.root); } craft = crafts.seven; eye.craft = CRUISER; sound.enter(R, CRUISER); sound.setBlades(3);
-  } else { await stage.setWorld(J, part(0.05, 0.94, 'Letting the light in')); flight = new Flight(J, { flight: S.flight[kind], blades: S.blades, sprung: kind !== 'radio', radio: kind === 'radio' }); flight.on = ON; craft = crafts.five; if (craft.n !== S.blades) craft.setBlades(S.blades); eye.craft = CRAFT; sound.enter(J); sound.setBlades(S.blades); }
-  craft.setTilt(S.tilt); hud.river(!!R); menu.progress(0.96, 'Spinning up'); for (let i = 0; i < 3; i++) { eye.fresh = true; glance(); await painted(); } if (stage.snap) stage.snap(); menu.progress(1); last = performance.now();
+    const { River } = Q.has('plain') ? await import('./fly/stand-in.js') : await import('./grow/river.js'), N = new River({ seed: bed(), meshes: stage.meshes, surfaces: stage.assets?.json?.surfaces }); try { await N.begin(k, part(0.02, 0.6, 'Growing the banks')); await stage.setRiver(N, part(0.6, 0.94, 'Letting the light in')); } catch (e) { N.end(); throw e; }
+    R = N; best = k; const o = { flight: S.flight[kind], sprung: kind !== 'radio', radio: kind === 'radio' }; flight = s ? upstream(R, TUNE.pack, o) : upriver(R, o); flight.on = ON; if (s) { trip = new Journey(R, flight, s); trip.on = TRIP; trip.begin(); } posts ||= new Posts(stage); posts.begin(); if (!crafts.seven) { crafts.seven = new Craft(stage, 3, true); stage.scene.add(crafts.seven.root); } craft = crafts.seven; eye.craft = CRUISER; sound.enter(R, CRUISER); sound.setBlades(3);
+  } else { posts?.hide(); await stage.setWorld(J, part(0.05, 0.94, 'Letting the light in')); flight = new Flight(J, { flight: S.flight[kind], blades: S.blades, sprung: kind !== 'radio', radio: kind === 'radio' }); flight.on = ON; craft = crafts.five; if (craft.n !== S.blades) craft.setBlades(S.blades); eye.craft = CRAFT; sound.enter(J); sound.setBlades(S.blades); }
+  craft.setTilt(S.tilt); hud.river(!!R, trip); menu.progress(0.96, 'Spinning up'); for (let i = 0; i < 5; i++) { eye.fresh = true; glance(); await painted(); } if (stage.snap) stage.snap(); menu.progress(1); last = performance.now();
 }
 // to where you had come. If the river does not grow there, a little before it, or from its beginning
-async function upstream() { const k = reached(); for (const j of new Set([k, Math.max(0, k - 6), 0])) try { return await travel(j); } catch (e) { if (!j) throw e; console.error(e); } }
+async function upwards() { const k = reached(); for (const j of new Set([k, Math.max(0, k - 6), 0])) try { return await travel(j); } catch (e) { if (!j) throw e; console.error(e); } }
+// on the journey, to the mast you were at last. If the river does not grow there, to the one before it
+async function onwards(s = saved()) { s = s ? { ...s } : { at: 0, soc: 1, lit: {} }; for (;;) try { return await travel(Journey.piece(s), s); } catch (e) { if (!s.at) throw e; console.error(e); s.at--; } }
+const there = what => what === 'cruise' ? R && !trip : what === 'journey' ? !!trip : !R;      // is this the world for it already
 // into the world that a way to play needs. False if the river would not load: then it is the round jungle, and free flight
 async function reach(what) {
-  try { if (what === 'cruise') await upstream(); else if (R) await travel(null); return true; } catch (e) { console.error(e); try { await travel(null); } catch (e) { menu.fail('It would not load. Close the window and start Canopy again.'); throw e; } setTimeout(() => hud.say('THE RIVER WOULD NOT LOAD', '', 4), 300); return false; }
+  try { if (what === 'cruise') await upwards(); else if (what === 'journey') await onwards(); else if (R) await travel(null); return true; } catch (e) { console.error(e); try { await travel(null); } catch (e) { menu.fail('It would not load. Close the window and start Canopy again.'); throw e; } setTimeout(() => hud.say('THE RIVER WOULD NOT LOAD', '', 4), 300); return false; }
 }
 const aspect = () => innerWidth / innerHeight;
 // on a big screen the jungle is drawn at no more than 1080 lines and stretched (the figures over it stay sharp): four times the pixels would be a quarter of the frames
@@ -103,12 +113,17 @@ function cut() { eye.fresh = true; if (stage.snap) stage.snap(); dirty = 24; }  
 // whoever flies: a radio, a pad or the keys, each with the flight mode it was last flown in. In the air it hangs until the new hands are ready
 function setDev(key, k, say) { if (key !== dev && flight.state === 'fly') flight.float([...flight.quad.p], flight.quad.heading()); dev = key; kind = k; picks = {}; Input.settle(key); flight.setHands(k !== 'radio', k === 'radio'); flight.setFlight(S.flight[k]); if (say) hud.say(k === 'radio' ? 'RADIO' : k === 'pad' ? 'GAME PAD' : 'KEYBOARD', nameOf(FLIGHTS, flight.flight), 2); }
 
-async function start(key, k, what = 'free') { if (state === 'load') return; setDev(key, k); sound.unlock(); if ((what === 'cruise') === !R && !await reach(what)) what = 'free'; state = 'play'; ramp = 1; frozen = false; glitch = 1; cut(); menu.show(null); hud.visible = true; hud.say('', '', 0.01); if (what === 'fight') duelOn(); else { duelOff(); flight.start(); } }
+async function start(key, k, what = 'free') { if (state === 'load') return; setDev(key, k); sound.unlock(); if (!there(what) && !await reach(what)) what = 'free'; state = 'play'; ramp = 1; frozen = false; glitch = 1; cut(); menu.show(null); hud.visible = true; hud.say('', '', 0.01); if (what === 'fight') duelOn(); else { duelOff(); off(); } }
+// off from the start; on the journey, from where you are on it
+function off() { if (trip) { trip.begin(); homeT = 0; } else flight.start(); }
 // into a fight, with what is set now, and out of it
 function duelOn() { duelOff(); if (!J.routes) { flight.start(); return; } fight = new Fight(J, flight, S.fight); fight.on = onFight; for (const x of [fx, noises, display]) x.begin(fight); fight.start(); }
 function duelOff() { if (!fight) return; fight.end(); fight = null; for (const x of [fx, noises, display]) x.end(); }
-async function play_(what) { if (state === 'load') return; if ((what === 'cruise') === !R && !await reach(what)) what = 'free'; state = 'pause'; resume(); if (what === 'fight') duelOn(); else { duelOff(); flight.start(); } glitch = 0.9; cut(); hud.hush(); }
-async function again() { if (R) { keepRiver(0); best = 0; if (Math.floor(-flight.home.p[2] / PIECE) || !R.ready(flight.home.p[2])) { await reach('cruise'); state = 'pause'; resume(); } } if (fight) duelOn(); else flight.start(); glitch = 0.9; cut(); hud.hush(); }
+async function play_(what) { if (state === 'load') return; if (!there(what) && !await reach(what)) what = 'free'; state = 'pause'; resume(); if (what === 'fight') duelOn(); else { duelOff(); off(); } glitch = 0.9; cut(); hud.hush(); }
+async function again() { if (trip) { keepTrip(null); trip = null; await play_('journey'); return; } if (R) { keepRiver(0); best = 0; if (Math.floor(-flight.home.p[2] / PIECE) || !R.ready(flight.home.p[2])) { await reach('cruise'); state = 'pause'; resume(); } } if (fight) duelOn(); else flight.start(); glitch = 0.9; cut(); hud.hush(); }
+// back to the last camp with a fresh pack: at once if it still stands behind you, else behind the loading page
+async function home() { if (!trip || state === 'load') return; const s = trip.toCamp(); if (trip.posts.has(s.at)) { trip.begin(); homeT = 0; } else { try { await onwards(s); } catch (e) { console.error(e); await reach('free'); } state = 'pause'; resume(); off(); } glitch = 0.9; cut(); hud.hush(); }
+async function another() { save('bed', RIVERS[(RIVERS.indexOf(bed()) + 1) % RIVERS.length]); trip = null; await play_('journey'); }
 function pause() { if (state !== 'play') return; state = 'pause'; sound.click(false); dirty = 1; menu.show('pause'); if (R) hud.wake(); else hud.visible = false; }
 function resume() { if (state !== 'pause') return; state = 'play'; ramp = 0.1; sound.click(true); menu.show(null); hud.visible = true; last = performance.now(); }
 
@@ -123,6 +138,17 @@ function onCrash(why, v) { if (fight) fight.crashed(fight.me, why); hud.hush(); 
 function onBack() { glitch = 1; cut(); if (fight) fight.returned(fight.me); }
 // a gap: in a fight it gives things, up the river it is only heard, in free flight it counts
 function onWindow(w, fresh) { if (fight) { sound.window(1, w.level); fight.threaded(fight.me, w); return; } if (R) { sound.window(flight.streak, w.level); return; } const n = flight.windows.length, all = fresh && flight.found === n; sound.window(flight.streak, w.level); hud.say(all ? 'ALL ' + n + ' WINDOWS' : 'LEVEL ' + w.level, flight.streak > 1 ? flight.streak + ' IN A ROW' : fresh ? flight.found + ' OF ' + n : '', all ? 5 : 1.3); }
+// the journey (js/journey/journey.js)
+const TRIP = {
+  mast: (m, P) => { sound.mast(P.camp); posts.flare(); Input.buzz(dev, 0.4); if (!P.camp) hud.say('MAST ' + m + ' IS LIT', trip.camp(m + 1) ? 'THE CAMP IS NEXT' : '', 2.6); },
+  camp: (m, P) => { if (m < LAST) hud.say('CAMP ' + m / STAGE, 'LAND ON THE DECK FOR A FRESH PACK', 4); },
+  pack: m => { sound.pack(); glitch = 1; cut(); hud.say('FRESH PACK', '', 2.4); },
+  back: (why, to) => { if (why !== 'range' && why !== 'empty' && to) hud.say('', 'BACK TO THE LAST CLEAR SPOT', 1.8); },
+  empty: () => { homeT = 2.4; hud.say('PACK EMPTY', 'BACK TO THE LAST CAMP', 3, 3); },
+  end: () => { hud.say('ALL THE WAY UP', 'THE RIVER GOES ON. SO CAN YOU', 7); },
+  keep: () => keepTrip(trip.s)
+};
+function along(dt) { trip.step(dt); if (homeT > 0 && (homeT -= dt) <= 0) { homeT = 0; home(); return; } const w = trip.warn; if ((beepT -= dt) < 0 && (w === 'pack' || w === 'last') && flight.state === 'fly') { beepT = w === 'last' ? 1.6 : 7; sound.low(w === 'last'); } const k = trip.making || trip.swap / TUNE.swap; if (k > 0 && (linkT -= dt) < 0) { linkT = 0.16; sound.linking(k); } }
 function onStreak(n) { if (fight || R) return; if (n > 1) sound.over(); if (n > 3) hud.say(n + ' IN A ROW', 'BEST ' + flight.best, 2); }
 
 // ---------------------------------------------------------------- each frame
@@ -142,8 +168,8 @@ function play(dt) {
   if (i !== BOT) { act(h); if (dev !== 'keys') act(Input.read('keys', dt).hit); if (state !== 'play') return; for (const a in i.picks) { const v = i.picks[a]; if (picks[a] === v) continue; picks[a] = v; if (a === 'view') setView(v); else if (a === 'mode') setMode(v); } if (i.dial && S.view === 'fpv') { S.tilt = clamp(S.tilt + i.dial * dt * 45, -20, 60); craft.setTilt(S.tilt); GAME.tilted = true; } else if (GAME.tilted) { GAME.tilted = false; S.tilt = Math.round(S.tilt); keep(); } }
   // a radio has to show its throttle at the bottom once before it may fly
   const st = flight.st, s = i.st || i; frozen = i.gate !== 'ready'; st.roll = s.roll; st.pitch = s.pitch; st.yaw = s.yaw; st.thr = frozen ? 0 : s.thr; ramp = Math.min(1, ramp + dt * 1.8); if (frozen && flight.state === 'fly') flight.float([...flight.quad.p], flight.quad.heading());      // the radio must show its throttle again: hang meanwhile, or it would drop the moment the stick is down
-  const d = dt * ramp * (fight ? fight.rate : 1); t += d; if (!frozen || flight.state === 'hang') flight.step(d); gate = i.gate;
-  if (R) { const p = flight.quad.p, k = Math.floor(-p[2] / PIECE); if (R.ready(p[2])) { if (k > best) { best = k; keepRiver(k); } } else if (flight.state === 'fly') { if (R.bad?.has(k)) { flight.crash('range'); hud.say('THE RIVER ENDS HERE', 'START AGAIN IS IN THE MENU', 4); } else flight.float([...p], flight.quad.heading()); } }      // how far you came is kept for the next time. And if the river is not grown yet where you are, you wait for it; if it will not grow, you are put back
+  const d = dt * ramp * (fight ? fight.rate : 1); t += d; if (!frozen || flight.state === 'hang') flight.step(d); gate = i.gate; if (trip) along(d); if (state !== 'play') return;
+  if (R) { const p = flight.quad.p, k = Math.floor(-p[2] / PIECE); if (R.ready(p[2])) { if (k > best && !trip) { best = k; keepRiver(k); } } else if (flight.state === 'fly') { if (R.bad?.has(k)) { flight.crash('range'); hud.say('THE RIVER ENDS HERE', 'START AGAIN IS IN THE MENU', 4); } else flight.float([...p], flight.quad.heading()); } }      // how far you came is kept for the next time. And if the river is not grown yet where you are, you wait for it; if it will not grow, you are put back
   if (fight) { const T = HANDS, w = i.down || {}; T.guns = !!(w.fire || s.guns); T.missile = !!(h.missile || s.missile); if (dev !== 'keys' && i !== BOT) { const K = Input.read('keys', 0); T.guns ||= K.down.fire; T.missile ||= K.hit.missile; } T.auto = auto(); T.rockets = T.auto && !(kind === 'radio' && Input.has(dev, 'missile')); T.tilt = S.tilt; fight.step(d, T); if (fight.state === 'over') { fight.rate = Math.min(1, fight.overT < 0.7 ? 0.3 : fight.rate + dt); if (fight.overT > RESULT) { state = 'result'; for (const k in calm) calm[k] = false; hud.visible = false; menu.result(fight); } } }
 }
 const HANDS = { guns: false, missile: false, auto: false, rockets: false, tilt: 15 };
@@ -158,12 +184,12 @@ function lens(fpv, dt) {
   // breaking up: a burst after a knock, more and more of it towards the edge, all of it when the signal is lost
   glitch = Math.max(0, glitch - dt * (glitch > 0.5 ? 2.6 : 1.4)); let s = glitch * glitch; if ((flickT -= dt) < 0) { flickT = 0.04 + Math.random() * 0.22; flick = Math.random(); }
   if (state === 'play' || state === 'pause') { const g = flight.signal; if (g > 0) s = Math.max(s, g * g * 0.5 + (flick < g * 0.75 ? 0.25 + g * 0.5 : 0)); if (flight.state === 'tumble') s = Math.max(s, 0.16 + 0.25 * flick, flight.stay ? 0 : clamp((flight.stateT - flight.fall + 0.1) / 0.1, 0, 1)); if (flight.state === 'lost') s = flight.stay ? 0.6 : 1; if (fight) { const w = 1 - fight.me.parts.video; if (w > 0) s = Math.max(s, w * (flick < w * 0.55 ? 0.3 + 0.3 * flick : 0.07)); } }      // a camera that was hit goes on breaking up
-  L.fpv = fpv; L.blur = fpv > 0.9 ? 0.6 : 0.5; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = state === 'pause' ? 0 : clamp(s, 0, 1); stage.lens(L);
+  L.fpv = fpv; L.blur = fpv > 0.9 ? 0.6 : 0.5; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = state === 'pause' ? 0 : clamp(s, 0, 1); L.snow = trip && state === 'play' ? trip.snow : 0; stage.lens(L);
 }
 function look() { const c = stage.camera; O = R ? stage.follow(eye.p[0], eye.p[2]) : HERE; c.position.set(eye.p[0] - O[0], eye.p[1], eye.p[2] - O[1]); c.quaternion.set(eye.q[0], eye.q[1], eye.q[2], eye.q[3]); if (Math.abs(c.fov - eye.fov) > 0.01) { c.fov = eye.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(); }
 function draw(dt) {
-  view(dt); look(); const on = state === 'play' || state === 'pause' || state === 'result', chase = on && S.view === 'chase'; craft.root.visible = on; craft.seen = chase; if (on) craft.update(dt, flight.pose, flight.quad.mw, O); fx.update(dt, fight, on && !R ? flight : null, eye.p); stage.render(dt, t);
-  if (on && state !== 'result') { hud.update(dt, flight, gate, S.view === 'fpv', fight); display.update(dt, fight, flight, S.view === 'fpv'); } noises.frame(dt, fight, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', state === 'pause' ? 0 : 1); sound.frame(dt, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', L.static, state === 'pause' ? 0 : 1);
+  view(dt); look(); const on = state === 'play' || state === 'pause' || state === 'result', chase = on && S.view === 'chase'; craft.root.visible = on; craft.seen = chase; if (on) craft.update(dt, flight.pose, flight.quad.mw, O); fx.update(dt, fight, on && !R ? flight : null, eye.p); if (R) { posts.update(dt, R, trip, eye.p, O); if (posts.tick && state === 'play') { const p = posts.tick.p; if (Math.hypot(p[0] - eye.p[0], p[1] - eye.p[1], p[2] - eye.p[2]) < 70) sound.beacon(p); } } stage.render(dt, t);
+  if (on && state !== 'result') { hud.update(dt, flight, gate, S.view === 'fpv', fight); display.update(dt, fight, flight, S.view === 'fpv', trip, O); } noises.frame(dt, fight, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', state === 'pause' ? 0 : 1); sound.frame(dt, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', Math.max(L.static, L.snow * 0.55), state === 'pause' ? 0 : 1);
 }
 
 addEventListener('resize', () => { if (!stage) return; fit(); hud.resize(); if (display) display.resize(); dirty = 24; });
@@ -173,13 +199,13 @@ addEventListener('blur', () => { if (state === 'play' && !Q.has('auto') && !GAME
 canvas.addEventListener('webglcontextlost', () => { if (gone) return; gone = true; if (sound) sound.c.suspend(); hud.visible = false; menu.show('load'); const k = 'canopy-lost', was = +sessionStorage.getItem(k) || 0; sessionStorage.setItem(k, Date.now()); if (Date.now() - was < 60000) menu.fail('The graphics card dropped the picture twice. Close the window and start Canopy again.'); else { menu.progress(0, 'The graphics card dropped the picture. Loading again'); setTimeout(() => location.reload(), 1500); } });
 
 const GAME = window.GAME = {
-  bot: null, hold: false, tilted: false, S, hud, eye, menu, L, Input, get flight() { return flight; }, get stage() { return stage; }, get sound() { return sound; }, get craft() { return craft; }, get state() { return state; }, get line() { return line; }, get J() { return J; }, get R() { return R; }, get origin() { return O; }, get t() { return t; },
+  bot: null, hold: false, tilted: false, S, hud, eye, menu, L, Input, get flight() { return flight; }, get stage() { return stage; }, get sound() { return sound; }, get craft() { return craft; }, get state() { return state; }, get line() { return line; }, get J() { return J; }, get R() { return R; }, get trip() { return trip; }, get posts() { return posts; }, home, get origin() { return O; }, get t() { return t; },
   start: what => start('keys', 'keys', what), get fight() { return fight; }, get fx() { return fx; }, get noises() { return noises; }, get display() { return display; }, pause, resume, again, setView, setMode, setTilt, setBlades, setQuality, setLock, step,
   // flies on by itself for so many seconds, then draws: for pictures and tests
   run(secs) { GAME.hold = true; document.body.classList.add('still'); const n = Math.max(1, Math.round(secs * 60)); for (let i = 0; i < n; i++) { step(1 / 60, i > n - 25); if (i <= n - 25 && state !== 'pause') view(1 / 60); } return { state, p: flight.pose.p.map(v => +v.toFixed(2)), v: +Math.hypot(...flight.quad.v).toFixed(2), flight: flight.state, found: flight.found, streak: flight.streak }; },
   // a robot on the sticks, in Easy, along the tour; up the river, its easy way. The river grows while the page breathes, so there let it fly in real time (hold = false)
   // fire: it shoots too
-  robot(speed = 5, fire = false) { if (R) { const l = new Riverline(R, 0), r = new Cruiser(flight.quad, flight.pilot, l, { speed, at: nearestOn(l, flight.quad.p) }); GAME.bot = (f, dt) => { if (f.state !== 'fly') { r.i = l.gone + nearestOn(l, f.quad.p); return REST; } return r.step(dt); }; return true; } const r = new Racer(flight.quad, flight.pilot, line, { speed, skill: 1, at: nearestOn(line, flight.quad.p) }); GAME.bot = (f, dt) => { if (f.state !== 'fly') { r.i = nearestOn(line, f.quad.p); return REST; } const s = r.step(dt); s.guns = fire && fight && fight.me.track; s.missile = fire && fight && fight.me.locked; return s; }; return true; }
+  robot(speed = 5, fire = false) { if (R) { const l = new Riverline(R, 0), r = new (trip ? Traveller : Cruiser)(flight.quad, flight.pilot, l, { speed, at: nearestOn(l, flight.quad.p), journey: trip }); GAME.bot = (f, dt) => { if (f.state !== 'fly') { r.i = l.gone + nearestOn(l, f.quad.p); return REST; } return r.step(dt); }; return true; } const r = new Racer(flight.quad, flight.pilot, line, { speed, skill: 1, at: nearestOn(line, flight.quad.p) }); GAME.bot = (f, dt) => { if (f.state !== 'fly') { r.i = nearestOn(line, f.quad.p); return REST; } const s = r.step(dt); s.guns = fire && fight && fight.me.track; s.missile = fire && fight && fight.me.locked; return s; }; return true; }
 };
 const REST = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 };
 begin().catch(e => { console.error(e); menu.fail('It would not start: ' + e.message); });

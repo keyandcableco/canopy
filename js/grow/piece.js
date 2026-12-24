@@ -22,6 +22,7 @@ const BARKS = ['bark_brown_02', 'japanese_camphor_bark', 'bark_willow_02'];
 const SHARE = 2 * REACH * L / 30172;                        // this piece's part of the ground (m2) the counts of the round jungle were set for
 const FLOOR = { under: 1.8, stones: 20, wood: 34 * SHARE, sticks: 850 * SHARE }, EPI = 0.135, DROPS = 0.047;          // undergrowth; so many of each in a piece; ferns, and vines hanging down, for each metre of limb or so
 const SKY = { y: -2, n: [128, 44, L / 2 + 1], margin: 15 }; // the grid of openness: its floor, columns, layers and rows of 2 m, and how many more on each side are worked out for the light that comes from there
+export const DECK = [2.2, -1.9, 3.9], CRATES = [[-1.2, 3.1, 0.7, 0.42], [-0.2, 3.3, 0.5, 0.42], [-1.0, 3.3, 0.5, 0.84]], TARP = [[-2.1, 2.5, 2.15], [1.1, 2.5, 2.15], [1.1, 4.1, 1.75], [-2.1, 4.1, 1.75]];          // a camp's deck: half its length along the river, from where to where across it. What stands on it: [along, across, width, height]. The corners of the sheet over that: [along, across, up]
 const RIM = 36;                                             // metres past REACH where undergrowth still is
 
 export class Grower {
@@ -32,21 +33,28 @@ export class Grower {
   wood(k) { return this.C.get('wood', k, () => {
     const C = this.C, near = [k - 1, k, k + 1]; this.lap('plan', () => C.plan(k)); const g = C.land(k), land = { nz: C.nz, height: C.height, waterY: 0, slope: C.slope.bind(C) }, solids = new Solids(); solids.ground = C.height; solids.groundMat = 'earth';
     const inside = (x, z) => C.near(x, z), skin = Object.assign(new Skin(land, solids, C.nz, this.sizes, inside, [g.x0, g.z0]), { keep: C.air }), all = C.round('trees', k), mine = C.trees(k), wins = C.wins(k), M = C.mood(-(k + 0.5) * L);
-    const grove = new Stand(this.seed, land, skin, C.air, mine, inside); this.lap('trees', () => grove.grow(all)); const glaze = new Panes(this.seed, land, skin, grove, C.air); this.lap('windows', () => glaze.grow(wins)); for (const t of mine) t.nb = null;          // a tree knows its neighbours only while it grows: kept, each would hold on to the next, all the way back to where the river begins
+    const grove = new Stand(this.seed, land, skin, C.air, mine, inside); this.lap('trees', () => grove.grow(all)); this.stand(C.post(k), solids); const glaze = new Panes(this.seed, land, skin, grove, C.air); this.lap('windows', () => glaze.grow(wins)); for (const t of mine) t.nb = null;          // a tree knows its neighbours only while it grows: kept, each would hold on to the next, all the way back to where the river begins
     const hang = this.lap('vines', () => growVines(this.seed, { land, skin, grove, keep: C.air, trees: mine, name: 'vines:' + k }, SHARE * M.vines)), { keep: leaves, cut } = this.lap('sun', () => cutShafts(grove.leaves, C.round('spots', k)));
     const near1 = C.wins(k, 1), plan = { keep: C.air, wins: near1, figs: near1.filter(W => W.fig && W.end < 0).map(W => W.fig) }, garden = name => new Garden(this.seed, this.meshes, plan, land, solids, inside, name + k), G = garden('tufts:');
     this.lap('plants', () => { G.canopy(leaves, l => inside(l.x, l.z), 1e9); G.epiphytes(skin.perch, hang, total => { const n = total * (0.6 + 0.4 * M.vines); return [n * EPI, n * DROPS]; }); });
     return { k, solids, skin, leaves, cut, wood: skin.wood, tufts: G, garden, logs: glaze.logs }; }); }
+
+  // what a mast or a camp has that one can hit. How it looks: js/journey/posts.js
+  stand(M, S) {
+    if (!M) return; const hard = { mat: 'hard', what: 'mast' }, { p, foot: f } = M; S.sphere(...p, 0.2, hard); if (M.pole) S.capsule(...f, f[0], p[1] + 0.6, f[2], 0.07, hard); else S.capsule(...f, ...p, 0.06, hard); if (!M.pad) return;
+    const { p: [x, y, z], f: [a, b], side } = M.pad, at = (u, v, h) => [x + a * u - b * v * side, y + h, z + b * u + a * v * side], [u, v0, v1] = DECK, Q = [at(-u, v0, 0), at(u, v0, 0), at(u, v1, 0), at(-u, v1, 0)]; S.tri(Q[0], Q[1], Q[2], hard); S.tri(Q[0], Q[2], Q[3], hard);          // u along the river, v across, towards its things
+    S.tri(at(...TARP[0]), at(...TARP[1]), at(...TARP[2]), hard); S.tri(at(...TARP[0]), at(...TARP[2]), at(...TARP[3]), hard); for (const [u0, v, w, h] of CRATES) S.capsule(...at(u0 - w / 2, v, h - 0.22), ...at(u0 + w / 2, v, h - 0.22), 0.22, hard);
+  }
 
   floor(k) { const A = this.wood(k), B = this.wood(k + 1); return this.C.get('floor', k, () => {
     const C = this.C, { seed } = this, g = C.land(k), { mix } = C.cover(k), G = A.garden('floor:'), r = G.r, z0 = g.z0, z1 = z0 + L, M = C.mood((z0 + z1) / 2); let lo = 1e9, hi = -1e9; for (let z = z0; z <= z1; z += 5) { const c = C.mid(z); lo = Math.min(lo, c); hi = Math.max(hi, c); }
     const X0 = Math.floor(lo - REACH - RIM - 25), sun = this.lap('sun', () => new SunMap(X0, z0 - 3, (Math.ceil(hi + REACH + RIM + 3) - X0) * 2, (L + 26) * 2, 0).add(A.leaves, A.wood, rng(seed, 'sunmap' + k)).add(B.leaves, B.wood, rng(seed, 'sunmap+' + (k + 1))));          // (ground 20 m up on the valley's side shows that much nearer to you on the map)
     const line = [...C.way(0, k), ...C.way(1, k)], strip = e => { const z = r.in(z0, z1); return [C.mid(z) + r.in(-e, e), z]; };
     this.lap('plants', () => G.floor({
-      density: SHARE * M.under * FLOOR.under, each: M.under, sun, trees: C.round('trees', k), feet: C.trees(k), logs: A.logs, room: () => true, edge: (x, z) => Math.max(0, Math.min(1, (C.side(x, z) - REACH + 8) / 8)),
+      density: SHARE * M.under * FLOOR.under, each: M.under, sun, trees: C.round('trees', k), feet: C.trees(k), logs: A.logs, room: (x, z) => !C.camping(x, z, -3.5), edge: (x, z) => Math.max(0, Math.min(1, (C.side(x, z) - REACH + 8) / 8)),
       spot: i => { if (i % 5 === 0) { const z = r.in(z0, z1); return [C.mid(z) + r.sign() * r.in(REACH - 6, REACH + RIM - 2), z]; } return i % 5 < 3 ? G.beside(r.pick(line)) : strip(REACH + 5); },
       mix: (x, z, c) => mix[(Math.max(0, Math.min(g.m - 1, Math.round((z - z0) / STEP))) * g.n + Math.max(0, Math.min(g.n - 1, Math.round((x - g.x0) / STEP)))) * 4 + c] / 255,
-      stream: z => C.at(z), banks: [z0 + 0.5, z1], bed: [z0 + 0.6, z1], stones: FLOOR.stones, stoneAt: () => strip(75), stoneRoom: () => true, wood: FLOOR.wood, tries: 80, woodAt: () => strip(REACH + 4), sticks: FLOOR.sticks }));
+      stream: z => C.at(z), banks: [z0 + 0.5, z1], bed: [z0 + 0.6, z1], stones: FLOOR.stones, stoneAt: () => strip(75), stoneRoom: (x, z) => !C.camping(x, z, -2.5), wood: FLOOR.wood, tries: 80, woodAt: () => strip(REACH + 4), sticks: FLOOR.sticks }));
     let lit = 0, n = 0; for (let z = z0 + 1; z < z1; z += 1.5) for (let x = C.mid(z) - 48, e = x + 96; x < e; x += 1.5) { lit += sun.sun(x, C.height(x, z), z); n++; }
     return { garden: G, sunlit: lit / n }; }); }
 
@@ -57,7 +65,7 @@ export class Grower {
     const several = new Several(W.map(w => w.solids), C.height), windows = [], lost = []; this.lap('measure', () => { for (const w of C.wins(k)) { const m = measure(several, w); (Math.min(m.w, m.h) >= 0.9 && m.ring > 0.4 ? windows : lost).push({ id: w.id, c: m.c, n: w.n, w: m.w, h: m.h, kind: w.kind, level: w.level, route: w.route, make: w.make, ring: m.ring, R: m.R }); } });
     const [bark, solids, items] = this.lap('pack', () => [packBark(me.skin), packSolids(me.solids, o), merge(me.tufts.out, F.garden.out)]), plants = this.lap('pack', () => packPlants(items, this.meshes, o)); let low = 0, high = 0; for (const h of g.h) if (h < low) low = h; else if (h > high) high = h; for (const c of bark.cells) high = Math.max(high, c.hi[1]); for (const l of me.leaves) high = Math.max(high, l.y + l.size);
     const trees = {}; for (const t of C.trees(k)) { const n = t.kind + (t.near ? '' : ' far'); trees[n] = (trees[n] || 0) + 1; }
-    const piece = { k, o, ground: { n: g.n, m: g.m, step: STEP, h: g.h.slice(), mix: C.cover(k).mix.slice() }, bark, plants, sky, solids, windows, ways: [C.way(0, k), C.way(1, k)], low, high,
+    const piece = { k, o, ground: { n: g.n, m: g.m, step: STEP, h: g.h.slice(), mix: C.cover(k).mix.slice() }, bark, plants, sky, solids, windows, post: C.post(k), ways: [C.way(0, k), C.way(1, k)], low, high,
       stats: { ms: performance.now() - t0, tris: Math.round(me.skin.tris), by: me.skin.kinds, trees, solids: solids.kind.length, soft: me.tufts.soft, leaves: me.leaves.length, cut: me.cut, plants: plants.n, sunlit: F.sunlit, lost } };
     return { piece, hand: [piece.ground.h, piece.ground.mix, bark.buf, bark.idx, sky.v, solids.kind, solids.at, solids.data, solids.start, solids.refs].map(a => a.buffer || a).concat(handOver(plants)) };
   }

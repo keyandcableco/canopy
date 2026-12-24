@@ -1,15 +1,15 @@
 # Long-range mode: the plan
 
 Greg, 2026-12-24: "I would love a 'long-range FPV' mode that flies me through a procedurally generated jungle", then: "the journey, with pure cruise as an option, and an increasingly tight gap difficulty as another type of challenge".
-Steps 1 and 2 are built: Cruise can be flown (`DEV.md`, "The river"). Greg flies it next, before the journey is built. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
+Steps 1 to 3 are built: Cruise and the journey can be flown (`DEV.md`, "The river" and "The journey"). Greg chose to have the journey built before he flew Cruise ("Start the journey", 2026-12-24); he flies both next, before step 4. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
 
 ## What it is
 
 One endless river valley per seed, three ways to fly it.
 
 **Journey** (the main one). You fly upriver, one battery at a time.
-- A relay mast in a tall tree about every 600 m, close to a minute apart. Fly round it and its lamp lights: the picture goes clean and your place is saved.
-- A camp about every 9 km, 12 to 15 minutes of flying. A relaxed pilot lands there with about a third of the pack left and gets a fresh one.
+- A relay mast on a tall tree every 720 m, close to a minute apart. Stay near it for two seconds and its lamp lights: the picture goes clean and your place is saved.
+- A camp every 8.6 km (each twelfth mast), 10 to 15 minutes of flying. A relaxed pilot lands there with about a third of the pack left and gets a fresh one.
 - The first river is three such stages, about 27 km, some 40 minutes of clean flying over a few evenings. You start each time from the furthest mast you lit. After the end the river goes on without goals, and a new seed is a new river.
 - The nerves are battery and signal. The display shows the kilometres left in the pack beside the kilometres to the next camp and back to the last one, so pushing on or turning back is a real decision.
 
@@ -20,7 +20,7 @@ One endless river valley per seed, three ways to fly it.
 ## How it flies
 
 - A heavy 7-inch quad: 1.63 kg, 8.4 Ah Li-ion, 4 times its weight in thrust (today's has 10), about 106 km/h flat out. In open air 21 to 25 km a pack at 60 km/h; less among trees. It leans, stops and turns almost like today's, but climbs a bit over half as fast and hums lower. The gap run uses the five-inch.
-- The link is to the last mast you lit. Low and far from it the picture sparkles, loses colour, then snows; climbing over the crowns always brings it back. Real radio numbers would kill it after 300 m, so leaves count for 0.4 of life. From first snow to loss is about 30 seconds.
+- The link is to the last mast you lit. Low and far from it the picture sparkles, loses colour, then snows; climbing over the crowns always brings it back. Real radio numbers would kill it after 300 m, so leaves count for 0.27 of life and hills for 0.15, set by measuring 108 stretches of river: low on the easy way it lasts to a little past the next mast. From first snow to loss is about 30 seconds.
 - In a narrow place the snow is held back, so it never hides a gap.
 
 ## The world
@@ -67,5 +67,5 @@ Where the studies disagreed, this holds:
 - Sun map 8192 over a 256 m window that wraps, redrawn in 32 m tiles; sky grid and sunny volume wrap too. Origin shifts by exactly 256 m. The mirror (`fold()`, `HALF`) goes.
 - The bounds come out of `js/fly/flight.js` into one object the mode supplies; the round area is one, the river another.
 - Every random choice comes from (seed, place), never from one running stream. `growJungle` stays for the dogfight's square, with the same hash as today.
-- Masts every 600 m, not 1,400: at 1,400 the link is gone at the midpoint. Camps by the 7-inch's pack (about 9 km), not the five-inch's (4.2 km).
+- Masts every 720 m (12 pieces, built 2026-12-24), not 1,400: at 1,400 the link is gone at the midpoint. Camps by the 7-inch's pack (about 9 km), not the five-inch's (4.2 km).
 - Plan for the busy-laptop figure: 1.4 s of one core per 100 m grown.

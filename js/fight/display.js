@@ -53,11 +53,12 @@ export class Display {
 
   // ---- each picture
   // fight: null in free flight. fpv: whether the picture comes from the camera on the quad
-  update(dt, F, f, fpv) {
+  // J: the journey (js/journey/journey.js), or null. O: the stage's origin
+  update(dt, F, f, fpv, J = null, O = null) {
     const m = this.msg, on = this.hud.on; this.t += dt; if (m) { this.msg = null; this.hud.say(m.s, m.sub, m.secs, m.tone); } if (this.hitT > 0) this.hitT -= dt; if (this.markT > 0) this.markT -= dt; if (this.flashT > 0) this.flashT -= dt;
     const e = this.stage.camera.matrixWorld.elements; if (e[5] > 0.15) this.yaw = Math.atan2(e[8], e[10]);      // the radar turns with the picture, and waits while that is upside down
-    this.cover = false; this.wipe(); this.show(this.world, !!F); if (F) this.marks(dt, F, f, fpv, on);
-    this.show(this.low, on && f.state !== 'lost' && !this.hud.quiet); if (this.low.on) { this.radar(F, f); if (F) this.state(F); } this.edge(f); if (this.cover !== this.faint) { this.faint = this.cover; this.low.c.style.opacity = this.cover ? 0.3 : 1; }
+    this.cover = false; this.wipe(); this.show(this.world, !!F || !!J); if (F) this.marks(dt, F, f, fpv, on); else if (J && on) this.trip(dt, J, f, O);
+    this.show(this.low, on && f.state !== 'lost' && !this.hud.quiet && !J); if (this.low.on) { this.radar(F, f); if (F) this.state(F); } this.edge(f); if (this.cover !== this.faint) { this.faint = this.cover; this.low.c.style.opacity = this.cover ? 0.3 : 1; }
   }
   // a mark over the instruments at the bottom: they step back so that it can be read
   over(x, y) { if (y > this.H * 0.972 - this.low.h - 20 * this.u && Math.abs(x - this.W / 2) < this.low.w / 2) this.cover = true; }
@@ -86,6 +87,15 @@ export class Display {
   beside(type, s, off, tone, a = 1) { const w = s.length * type.w / 2, d = off * this.u + Math.abs(S.dx) * w + Math.abs(S.dy) * type.z * 0.55; this.text(type, s, S.x - S.dx * d, S.y - S.dy * d, tone, 1, a); }
   // a piece of a frame, half radians to either side of the direction a
   bow(R, a, half, tone, w, al) { const g = this.world.g; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; g.beginPath(); for (let i = 0; i <= 18; i++) { this.on(R, a + (i / 9 - 1) * half); if (i) g.lineTo(S.x, S.y); else g.moveTo(S.x, S.y); x0 = Math.min(x0, S.x); y0 = Math.min(y0, S.y); x1 = Math.max(x1, S.x); y1 = Math.max(y1, S.y); } const m = (w + 6) * this.u; this.box(x0 - m, y0 - m, x1 + m, y1 + m); g.lineCap = 'butt'; this.ink(g, tone, w, al); }
+
+  // ---- the marks of the journey: the lamp that waits, with a ring that closes while the link is made; over a camp's deck the same while the pack is changed
+  trip(dt, J, f, O) {
+    const g = this.world.g, u = this.u, H = this.hud, p = f.pose.p; if (J.free || f.state !== 'fly' && f.state !== 'hang') { this.seen[FOE] = false; return; } let c = null, k = 0, say = '', r = 24 * u, near = 60; const deck = J.wants();
+    if (deck) { c = deck.pad.p; k = J.swap / J.tune.swap; say = J.pad ? '' : 'LAND FOR A FRESH PACK'; near = 40; } else if (J.mast.p) { c = J.mast.p; k = J.making; } if (!c) { this.seen[FOE] = false; return; } const d = Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]); if (d > 150) { this.seen[FOE] = false; return; }
+    T[0] = c[0] - O[0]; T[1] = c[1]; T[2] = c[2] - O[1]; this.at(T, P); const s = METRES[clamp(Math.round(d), 0, 199)]; if (!this.inside(FOE, P)) { const b = this.bearing(FOE, T, dt); if (d > near) return; this.on(FRAME, b); this.head(24, AMBER); this.beside(H.mid, s, 27, AMBER); return; } this.bearing(FOE, T, dt);
+    r = clamp(this.H * 0.32 / Math.max(1, P.z), 17 * u, 70 * u); const x = P.x, y = P.y, a = clamp((150 - d) / 40, 0, 1); this.box(x - r - 8 * u, y - r - 8 * u, x + r + 8 * u, y + r + 8 * u); g.lineCap = 'butt'; g.beginPath(); for (let i = 0; i < 4; i++) { const q = PI / 4 + i * PI / 2; g.moveTo(x + Math.cos(q - 0.35) * r, y + Math.sin(q - 0.35) * r); g.arc(x, y, r, q - 0.35, q + 0.35); } this.ink(g, k > 0 ? AMBER : WHITE, 2, a * (k > 0 ? 0.6 : 0.85));
+    if (k > 0) { g.beginPath(); g.arc(x, y, r, -PI / 2, -PI / 2 + 2 * PI * Math.min(1, k)); this.ink(g, AMBER, 5); } this.text(H.small, k > 0 ? deck ? 'PACK' : 'LINK' : s, x, y + r + 16 * u, k > 0 ? AMBER : WHITE, 1, a); if (say) this.text(H.small, say, x, y - r - 16 * u, AMBER);
+  }
 
   // ---- the marks of a fight, the least important first
   marks(dt, F, f, fpv, on) {

@@ -59,7 +59,7 @@ void main() { float s = 0., w = 0.; for (int y = 0; y < 9; y++) for (int x = 0; 
   float a = exp2(s / w), want = clamp(uAdapt.y * pow(a, -.72), uAdapt.z, uAdapt.w), was = texelFetch(tOld, ivec2(0), 0).r; o = vec4(was <= 0. || uAdapt.x >= 1. ? want : was * pow(want / was, uAdapt.x * (want < was ? 1.6 : 1.)), a, 0., 1.); }`;
 
 export const lensFS = FRAME + TOOLS + /* glsl */`
-in vec2 vUV; uniform sampler2D tCol, tGlow, tWide, tEV, tNoise; uniform vec4 uLens, uLook, uOut; out vec4 o;      // uLens: barrel, how much wider the picture was drawn, noise, static      uLook: fpv, seed, contrast, saturation      uOut: canvas size, height / width
+in vec2 vUV; uniform sampler2D tCol, tGlow, tWide, tEV, tNoise; uniform vec4 uLens, uLook, uOut; out vec4 o;      // uLens: barrel, how much wider the picture was drawn, noise, static      uLook: fpv, seed, contrast, saturation      uOut: canvas size, height / width, snow: an analogue link running out, 0 clean .. 1 gone
 vec3 agx(vec3 c) {      // Troy Sobotka's AgX, in Benjamin Wrensch's small fit: bright colours wash out to white the way film and good cameras do
   c = mat3(.842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104) * c; c = clamp((log2(max(c, 1e-8)) + 12.47393) / 16.5, 0., 1.);
   vec3 a = c * c, b = a * a; return 15.5 * b * a - 40.14 * b * c + 31.96 * b - 6.868 * a * c + .4298 * a + .1191 * c - .00232;
@@ -77,6 +77,10 @@ void main() {
   if (st > .001) {      // the video link breaking up: lines torn sideways, blocks held over, the picture rolling
     float row = floor(uv.y * 90.), b = floor(seed * 24.); uv.y = fract(uv.y + st * st * smoothstep(.6, 1., h2(vec2(b * .13, 3.))) * .35); uv.x += (h2(vec2(row, b)) - .5) * .28 * st * step(1. - st * .55, h2(vec2(floor(row / 5.), b + 1.)));
     vec2 k = floor(uv * vec2(32., 18.)); if (h2(k + b * 1.7) < st * st * .5) { uv = (k + .5) / vec2(32., 18.) + (fract(uv * vec2(32., 18.)) - .5) * .012; } dead = step(1. - st * st * .5, h2(vec2(floor(uv.y * 45.), b + 9.))); uv = clamp(uv, 0., 1.);
+  }
+  float sn = uOut.w; if (sn > .001) {      // the link running out: lines slip sideways, at the end the picture bends and rolls
+    float row = floor(uv.y * 480.), T = floor(seed * 60.), slip = smoothstep(.62, 1., sn), wob = (h2(vec2(floor(row / 7.), T)) - .5) * .5 + (h2(vec2(row, T + 3.)) - .5) * .5; uv.x += wob * slip * slip * .045 + slip * .03 * exp((uv.y - 1.) * 9.) * sin(seed * 9.);
+    uv.y = fract(uv.y + step(.93, sn) * step(.55, h2(vec2(floor(seed * 3.), 5.))) * fract(seed * 1.7) * .6); uv.x = clamp(uv.x, 0., 1.);
   }
   vec2 q = (uv * 2. - 1.) * vec2(1., uOut.z), S = uUV.xy, e = vec2(1., uOut.z) / uOut.x * 2.; float r2 = dot(q, q), fr = uLook.x * .0016;
   #define AT(p, k) textureLod(tCol, clamp(src(p, k), uRes.zw, 1. - uRes.zw) * S, 0.).rgb
@@ -96,6 +100,12 @@ void main() {
   c *= texelFetch(tEV, ivec2(0), 0).r * mix(1., 1. / (1. + r2 * .34) / (1. + r2 * .10), uLook.x * .9 + .1); c = look(agx(c));
   float l = lum(c), t = floor(seed * 60.); vec2 g = gl_FragCoord.xy; float a = h2(g + t * 3.17) + h2(g + t * 5.31 + 7.) - 1., b2 = h2(floor(g * .5) + t * 1.7) - .5, b3 = h2(floor(g * .5) + t * 2.9 + 3.) - .5;
   c += uLens.z * (a * .040 * (1.15 - l) + vec3(b2, -.4 * b2 - .3 * b3, b3) * .034 * (1. - l)) + (h2(g + .5) - .5) / 255.;
-  if (st > .001) { float sn = h2(floor(g / vec2(3., 2.)) + t * 7.7); c = mix(c, vec3(lum(c)), st * .7); c = mix(c, vec3(sn * .8), clamp(st * st * .55 + dead * st, 0., .92)); c *= 1. - .25 * st * step(.5, fract(uv.y * uOut.y * .25)); }
+  if (sn > .001) {      // sparks along the lines, then the colour goes, then grey snow over all
+    float X = g.x / uOut.x * 720., row = floor(uv.y * 480.), n0 = 0., dens = pow(sn, 3.) * .25 * (1. - .34 * smoothstep(.3, .5, sn) * smoothstep(.95, .75, sn));
+    for (int k = 0; k < 3; k++) { float K = float(k), len = mix(9., 34., h2(vec2(K, 2.))), a0 = (X + h2(vec2(row, t + K)) * 97.) / len, x = floor(a0); n0 += step(1. - dens, h2(vec2(x + K * 31., row * 1.3 + t * 2.1 + K))) * (1. - fract(a0)) * (h2(vec2(x, row + K)) > .42 ? 1. : -.8); }
+    float grain = h2(vec2(floor(X), row) + t * 3.3) - .5, grey = smoothstep(.45, .8, sn); vec3 hue = vec3(h2(vec2(floor(row / 3.), t)) - .5, 0., h2(vec2(floor(row / 3.), t + 8.)) - .5);
+    c = mix(c, vec3(lum(c)), grey); c += hue * .16 * smoothstep(.3, .55, sn) * (1. - grey); c = mix(c, vec3(.42), smoothstep(.75, 1.05, sn) * .45); c = clamp(c + grain * (.05 * sn + .5 * pow(sn, 4.)) + n0 * .75, 0., 1.);
+  }
+  if (st > .001) { float rn = h2(floor(g / vec2(3., 2.)) + t * 7.7); c = mix(c, vec3(lum(c)), st * .7); c = mix(c, vec3(rn * .8), clamp(st * st * .55 + dead * st, 0., .92)); c *= 1. - .25 * st * step(.5, fract(uv.y * uOut.y * .25)); }
   o = vec4(c, 1.);
 }`;

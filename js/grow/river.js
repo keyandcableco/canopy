@@ -69,8 +69,7 @@ export class River {
   // gaps and ways of what stands now, in flying order
   gather() { this.hk = null; this.changed++; const { windows: W, ways } = this; W.length = 0; for (const w of ways) w.length = 0; this.ks = [...this.pieces.keys()].sort((a, b) => a - b); for (const j of this.ks) { const P = this.pieces.get(j); W.push(...P.windows); P.ways.forEach((w, s) => ways[s].push(...w)); } }
   // the start: on the easy way, facing up the river, with room before the next gap
-  place(k) {
-    const P = this.pieces.get(k).ways[0], near = this.windows.filter(w => w.route === 0); let i = 6; while (i < P.length - 8 && near.some(w => { const d = P[i][2] - w.c[2]; return d > -6 && d < 24; })) i++;
-    const a = P[i - 1], b = P[i + 1]; this.spawn = { p: P[i].slice(), yaw: -Math.atan2(b[0] - a[0], a[2] - b[2]) };
-  }
+  place(k) { this.spawn = this.stand(this.pieces.get(k).ways[0][6][2]); }
+  // the first such place from z on, on what stands
+  stand(z) { const P = this.ways[0], near = this.windows.filter(w => w.route === 0); let i = 1; while (i < P.length - 8 && (P[i][2] > z || near.some(w => { const d = P[i][2] - w.c[2]; return d > -6 && d < 24; }))) i++; const a = P[i - 1], b = P[i + 1]; return { p: P[i].slice(), yaw: -Math.atan2(b[0] - a[0], a[2] - b[2]) }; }
 }

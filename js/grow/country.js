@@ -24,8 +24,12 @@ const MOOD = { wall: [420, 4, 26], wallAt: [330, 34, 60], relief: [510, 0.5, 1.5
 // trees: one to a square of `cell` metres, in `share` of the squares, none nearer than `gap` to one like it
 const GIANT = { cell: 15, share: 0.95, gap: 13, gapFar: 18 }, MIDA = { cell: 13, share: 0.75, gap: 5.5 }, MIDB = { cell: 11, share: 0.8, gap: 3.1 }, POLE = { cell: 5.6, share: 0.85, gap: 0.65 };
 
+// People were here: a relay mast every LEG pieces, on a tree beside the easy way (or on a pole), and in place of every STAGE-th one a camp, a deck under the easy way to land on. The first camp is where the river begins
+export const LEG = 12, STAGE = 12;
+const CAMP = { calm: [40, 120], free: 20, flat: [7, 14], drop: 1.6, over: 0.4, trees: 7.5 };          // the easy way stays low so many metres round a camp; no gap within, the ground cut level to, the deck at least so far under the way, and so far over that ground, no tree within (metres)
+
 const S = 1.5, NP = L / S;                      // a way is a row of points, S metres of z apart: point j lies at z = -j * S, piece k has the points k * NP .. (k + 1) * NP - 1
-const HOLDS = /^(keep|heaps|cover|planned|round .*)$/;          // what is made of things of the pieces beside it
+const HOLDS = /^(keep|heaps|cover|planned|post|round .*)$/;          // what is made of things of the pieces beside it
 export const pieceOf = z => Math.floor(-z / L);
 
 export class Country {
@@ -52,8 +56,30 @@ export class Country {
   stream(x, z) { const b = this.band(pieceOf(z)), near = Math.round(z * 2) - b.i0; if (Math.abs(x - b.sx[near]) > 55) return [60, 1.8]; let best = 1e9, bi = 0; const zz = z * 2 - b.i0;
     for (let i = near - 40; i <= near + 40; i += 2) { const dx = x - b.sx[i], dz = (zz - i) / 2, d = dx * dx + dz * dz; if (d < best) { best = d; bi = i; } } return [Math.sqrt(best), b.sw[bi]]; }
 
+  // ---- masts and camps. campAt(z): metres to the middle of the nearest camp; level(z): where the ground is made even for one, and how high it may be there
+  campAt(z) { const D = LEG * STAGE * L, c = Math.max(0, Math.round((-z - L / 2) / D)); return z + c * D + L / 2; }
+  level(z) { const d = this.campAt(z); if (Math.abs(d) > CAMP.flat[1]) return null; const cz = z - d; return this.get('level', pieceOf(cz), () => { const x = this.bed0(0, cz), { n2 } = this.nz, M = this.mood(cz); return { x, z: cz, y: Math.min(1.1, Math.max(0.5, hills(n2, x, cz, M.relief))), k: pieceOf(cz) }; }); }
+  bed0(s, z) { const W = WAYS[s], a = W.sway; return this.bow(z) + W.at + a[0] * this.nz.n2(z / a[1], 71 + s * 5); }          // where a way runs, from above
+  gapless(k) { const near = this.wins(k, 1).filter(w => w.route === 0); return z => near.reduce((d, w) => Math.min(d, Math.abs(w.z - z)), 99); }          // metres along the river to the nearest gap of the easy way
+  // the giant a mast hangs on, planted for it like those of the gaps: beside the easy way, on dry land, away from gaps and from the harder way. mast: the point of the easy way it stands beside. null: there is no room for one
+  mastTree(k) { return this.get('mast', k, () => {
+    if (k < 0 || k % LEG || !(k / LEG % STAGE)) return null; const r = rng(this.seed, 'mast:' + k), R = r.in(0.62, 0.85), clear = this.gapless(k), hosts = [k - 1, k, k + 1].flatMap(j => this.slots(j).flatMap(([s, i]) => this.slot(s, i).trees)), other = this.way(1, k), off = R * 1.35 + 3.3; let b = null;
+    for (let i = 5; i < NP - 5; i++) for (const side of [-1, 1]) { const [x, y, z] = this.point(0, k * NP + i), t = this.along(0, k * NP + i), l = Math.hypot(t[0], t[2]), X = x - t[2] / l * side * off, Z = z + t[0] / l * side * off, [d, w] = this.stream(X, Z), dry = d - w - R - 1.3, g = clear(z); if (dry < 0 || g < 8 || other.some(p => Math.hypot(p[0] - X, p[2] - Z) < R * 1.3 + 2.4) || hosts.some(h => Math.hypot(h.px - X, h.pz - Z) < (h.kind === 'giant' ? 9 : 4))) continue;
+      const q = Math.max(0, 15 - g) * 0.5 + Math.max(0, y - 14) * 0.3 + r() * 0.5; if (!b || q < b.q) b = { q, i, X, Z }; }
+    if (!b) return null; const t = new Tree(r, this.nz, 'giant', b.X, b.Z, R, r.in(31, 35) + R * 5.5, { crown: 10.6 + R * 3.4 + r.in(0, 2.4), lx: 0, lz: 0 }); return Object.assign(t, { px: b.X, pz: b.Z, near: true, r, key: 'mast' + k, mast: b.i }); }); }
+  // the mast of piece k, or its camp, or null. p: the lamp; out: which way it hangs over from its trunk, towards the easy way; foot: where it is fixed; top: the aerial; cable: up the trunk; pole: it has no tree, so it stands on a pole at foot
+  post(k) { return this.get('post', k, () => {
+    if (k < 0 || k % LEG) return null; const m = k / LEG, P = this.line(0, k), camp = !(m % STAGE), at = i => this.along(0, k * NP + i);
+    if (camp) { const [x, y, z] = P[NP / 2 + 1], t = at(NP / 2), l = Math.hypot(t[0], t[2]), f = [t[0] / l, t[2] / l], h = e => this.height(x - f[1] * e * 4, z + f[0] * e * 4), side = Math.abs(h(1) - this.waterY) > Math.abs(h(-1) - this.waterY) ? 1 : -1, d = Math.min(y - CAMP.drop, this.level(z).y + CAMP.over);          // f: up the river. side: 1, its things stand to the right of it, where there is more land
+      const q = [x - f[1] * side * 3.1 + f[0] * 1.5, z + f[0] * side * 3.1 + f[1] * 1.5]; return { k, m, camp, pole: true, p: [q[0], d + 3.1, q[1]], out: [f[1] * side, -f[0] * side], foot: [q[0], d, q[1]], top: [q[0], d + 34, q[1]], R: 0.05, cable: [], pad: { p: [x, d, z], f, side } }; }
+    const t = this.mastTree(k); if (t) { const [x, y, z] = P[t.mast + 1], up = y + 0.5 - t.y0, [ax, az] = t.axis(up), l = Math.hypot(x - ax, z - az), dx = (x - ax) / l, dz = (z - az) / l, a = Math.atan2(dz, dx), r = t.surf(up, a), e = r + 0.62, cable = []; for (let y = up + 0.1; y < Math.min(up + 16, t.H * 0.72); y += 0.8) { const o = t.axis(y), g = a + 0.35, s = t.surf(y, g) + 0.012; cable.push([o[0] + Math.cos(g) * s, t.y0 + y, o[1] + Math.sin(g) * s]); }
+      return { k, m, camp, pole: false, p: [ax + dx * e, t.y0 + up, az + dz * e], out: [dx, dz], foot: [ax + dx * r, t.y0 + up, az + dz * r], top: [t.axis(t.H)[0], t.y0 + t.H + 3, t.axis(t.H)[1]], R: r, cable, pad: null }; }
+    const all = this.trees(k), clear = this.gapless(k); let b = null; for (let q = 0; q < 2 * (NP - 8); q++) { const i = 4 + (NP / 2 + (q >> 2) * (q & 2 ? 1 : -1) + NP) % (NP - 8), s = q & 1 ? 1 : -1, [x, y, z] = P[i + 1], t = at(i), l = Math.hypot(t[0], t[2]), nx = -t[2] / l * s, nz = t[0] / l * s, X = x + nx * 3.2, Z = z + nz * 3.2; b = [X, y, Z, nx, nz]; if (clear(z) > 9 && !all.some(t => Math.hypot(t.x - X, t.z - Z) < t.R * 1.6 + 1)) break; }          // no tree in reach
+    const [x, y, z, nx, nz] = b; return { k, m, camp, pole: true, p: [x, y + 0.5, z], out: [-nx, -nz], foot: [x, this.height(x, z) - 0.2, z], top: [x, y + 30, z], R: 0.05, cable: [], pad: null }; }); }
+
   // ---- the ground. Bare, from the formula alone (mid and mood of that z may be handed in)
-  raw(x, z, mid = this.mid(z), M = this.mood(z)) { const { n2 } = this.nz, d = Math.abs(x - mid), [e, w] = this.stream(x, z); return carve(n2, x, z, hills(n2, x, z, M.relief) + M.wall * smooth(M.wallAt, M.wallAt + 50, d), e, w, d > 80); }          // the valley's sides rise
+  raw(x, z, mid = this.mid(z), M = this.mood(z)) { const { n2 } = this.nz, d = Math.abs(x - mid), [e, w] = this.stream(x, z), h = carve(n2, x, z, hills(n2, x, z, M.relief) + M.wall * smooth(M.wallAt, M.wallAt + 50, d), e, w, d > 80), c = this.level(z); if (!c) return h; const q = 1 - smooth(...CAMP.flat, Math.hypot(x - c.x, z - c.z)); return q > 0 && h > c.y ? lerp(h, c.y, q) : h; }          // the valley's sides rise
+  bare(x, z) { const { n2 } = this.nz, M = this.mood(z); return hills(n2, x, z, M.relief) + M.wall * smooth(M.wallAt, M.wallAt + 50, Math.abs(x - this.mid(z))); }          // the same without the stream, which is quick wherever one asks (the video link: js/journey/link.js)
   // the ground of a piece, a point every half metre, its first corner on a multiple of 2 m. The rows on its borders are worked out by both neighbours and come out the same: earth pushed up by the giants is always added in the same order
   land(k) { return this.get('land', k, () => {
     const B = this.heaps(k), z0 = -(k + 1) * L, m = L / STEP + 1; let lo = 1e9, hi = -1e9; for (let z = z0; z <= z0 + L; z += 2) { const c = this.mid(z); lo = Math.min(lo, c); hi = Math.max(hi, c); }
@@ -75,13 +101,13 @@ export class Country {
     return { k, mix: litter(g, T, this.nz.n2, beyond) }; }); }
 
   // ---- the ways. The ground under one, a row of points for a piece: [x, height of whatever is there, water or earth]
-  bed(s, k) { return this.get('bed' + s, k, () => { const W = WAYS[s], a = W.sway, x = new Float64Array(NP), y = new Float64Array(NP); for (let i = 0; i < NP; i++) { const z = -(k * NP + i) * S; x[i] = this.bow(z) + W.at + a[0] * this.nz.n2(z / a[1], 71 + s * 5); y[i] = Math.max(this.waterY, this.raw(x[i], z)); } return { x, y }; }); }
+  bed(s, k) { return this.get('bed' + s, k, () => { const x = new Float64Array(NP), y = new Float64Array(NP); for (let i = 0; i < NP; i++) { const z = -(k * NP + i) * S; x[i] = this.bed0(s, z); y[i] = Math.max(this.waterY, this.raw(x[i], z)); } return { x, y }; }); }
   // The line itself, points -1 .. NP of a piece. Its height: the highest ground within `calm` metres ahead and behind, that evened out over the same distance (so it is over a rise before it comes, and never bends hard), `over` metres on top, and a slow climb now and then
   line(s, k) { return this.get('line' + s, k, () => {
     const W = WAYS[s], w = Math.round(W.calm / S), n = NP + 2 + 4 * w, X = new Float64Array(n), Y = new Float64Array(n), out = [], [tall, long, often] = W.tall;
-    for (let i = 0; i < n; i++) { const j = k * NP - 1 - 2 * w + i, q = Math.floor(j / NP), b = this.bed(s, q); X[i] = b.x[j - q * NP]; Y[i] = b.y[j - q * NP]; }
+    for (let i = 0; i < n; i++) { const j = k * NP - 1 - 2 * w + i, q = Math.floor(j / NP), b = this.bed(s, q); X[i] = b.x[j - q * NP]; Y[i] = b.y[j - q * NP]; const z = -j * S, c = s ? null : this.level(z); if (c && Math.abs(z - c.z) < 3) Y[i] = Math.max(Y[i], c.y + CAMP.over + CAMP.drop - W.over); }      // over a camp it is high enough for the deck to stand clear of the ground
     const top = Y.map((_, i) => { let m = -1e9; for (let a = Math.max(0, i - w); a <= Math.min(n - 1, i + w); a++) m = Math.max(m, Y[a]); return m; }), bell = Array.from({ length: 2 * w + 1 }, (_, i) => (1 + Math.cos(Math.PI * (i - w) / (w + 1))) / (2 * w + 2));
-    for (let i = 0; i < NP + 2; i++) { const z = -(k * NP - 1 + i) * S, u = sat(often + this.nz.n2(z / long, 21 + s * 7)); let y = 0; for (let a = 0; a <= 2 * w; a++) y += bell[a] * top[i + w + a]; out.push([X[i + 2 * w], y + W.over + tall * u * u, z]); } return out; }); }
+    for (let i = 0; i < NP + 2; i++) { const z = -(k * NP - 1 + i) * S, u = sat(often + this.nz.n2(z / long, 21 + s * 7)) * (s ? 1 : smooth(...CAMP.calm, Math.abs(this.campAt(z)))); let y = 0; for (let a = 0; a <= 2 * w; a++) y += bell[a] * top[i + w + a]; out.push([X[i + 2 * w], y + W.over + tall * u * u, z]); } return out; }); }
   point(s, j) { const k = Math.floor(j / NP); return this.line(s, k)[j - k * NP + 1]; }
   along(s, j) { const k = Math.floor(j / NP), l = this.line(s, k), i = j - k * NP + 1, a = l[i - 1], b = l[i + 1]; return unit(b[0] - a[0], b[1] - a[1], b[2] - a[2]); }
   way(s, k) { return this.line(s, k).slice(1, NP + 1); }
@@ -109,7 +135,7 @@ export class Country {
     else if (fig) fig.tree = giant(fig.x, fig.z, 1.0, { crown: 10.5, H: 34, fig, amp: 0.2, lx: 0, lz: 0 });
     for (const t of trees) { t.px = t.x; t.pz = t.z; t.near = true; t.r = r; } return { k, list, trees, fig }; }); }
   // [way, number] of the gaps in piece k
-  slots(k) { return this.get('slots', k, () => { const out = []; WAYS.forEach((_, s) => { for (let i = Math.floor(k * L / EVERY) - 1, e = Math.ceil((k + 1) * L / EVERY); i <= e; i++) if (this.place(s, i).k === k) out.push([s, i]); }); return out; }); }
+  slots(k) { return this.get('slots', k, () => { const out = []; WAYS.forEach((_, s) => { for (let i = Math.floor(k * L / EVERY) - 1, e = Math.ceil((k + 1) * L / EVERY); i <= e; i++) { const { k: j, p } = this.place(s, i); if (j === k && (Math.abs(this.campAt(p[2])) > CAMP.free || s && Math.abs(p[0] - this.bed0(0, p[2])) > CAMP.free)) out.push([s, i]); } }); return out; }); }
   wins(k, wide = 0) { return this.get('wins' + wide, k, () => { const o = []; for (let j = k - wide; j <= k + wide; j++) for (const [s, i] of this.slots(j)) o.push(...this.slot(s, i).list); return o; }); }
   // where one looks at the i-th gap of the easy way from: straight lines to it, [x0, y0, z0, x1, y1, z1]
   peeps(i) { return this.get('peeps', 'p' + i, () => { const { p, j, k } = this.place(0, i), l = SIGHT.map(d => [...this.point(0, j - Math.round(d / S)), ...p]); l.k = k; return l; }); }
@@ -123,10 +149,11 @@ export class Country {
   }
   lay(layer, k) { return this.get('all ' + layer.name, k, () => { const z0 = -(k + 1) * L, z1 = -k * L, out = [], g = layer.cell; let lo = 1e9, hi = -1e9; for (let z = z0; z <= z1; z += 5) { const c = this.mid(z); lo = Math.min(lo, c); hi = Math.max(hi, c); }
     for (let j = Math.floor(z0 / g); j * g < z1; j++) for (let i = Math.floor((lo - WIDE) / g); i * g < hi + WIDE; i++) { const c = this.cand(layer, i, j); if (c.k === k && this.stands(layer, c)) { c.t.key = layer.name + i + ',' + j; out.push(c.t); } } return out; }); }
-  hosts(k) { return this.get('hosts', k, () => this.slots(k).flatMap(([s, i]) => this.slot(s, i).trees)); }
+  camping(x, z, e = 0) { const d = this.campAt(z); return Math.abs(d) < CAMP.trees + e && Math.hypot(x - this.bed0(0, z - d), d) < CAMP.trees + e; }          // is this on a camp's ground
+  hosts(k) { return this.get('hosts', k, () => { const t = this.mastTree(k); return this.slots(k).flatMap(([s, i]) => this.slot(s, i).trees).concat(t || []); }); }
   tree(kind, r, x, z, R, H, p) { const t = new Tree(r, this.nz, kind, x, z, R, H, p); t.near = this.near(x, z); t.r = r; t.px = x; t.pz = z; return t; }
   GIANT = { name: 'g', much: 'giants', ...GIANT, make: (r, x, z, c) => { const far = !this.near(x, z), R = (Math.pow(r(), 1.5) * 0.62 + (far ? 0.7 : 0.52)) * this.mood(z).big; if (far) c.gap = GIANT.gapFar; return this.tree('giant', r, x, z, R, r.in(30, 34) + R * 5.5, { crown: 10.6 + R * 3.4 + r.in(0, 2.4), ...(far ? { crown: r.in(14, 17) } : {}) }); },
-    may: c => { const t = c.t; for (const h of this.round('hosts', c.k)) if (Math.hypot(h.px - c.x, h.pz - c.z) < (h.kind === 'giant' ? c.gap : 5)) return false; const [d, w] = this.stream(c.x, c.z); return d >= w + t.R + 1.2 && this.road(c.x, c.z) >= t.R * 1.3 + 2.3 && this.ahead(c.z - 2, c.z + 2).every(l => beside(l, c.x, c.z) > t.R * 1.3 + PEEP + 0.4); } };
+    may: c => { const t = c.t; if (this.camping(c.x, c.z, 2)) return false; for (const h of this.round('hosts', c.k)) if (Math.hypot(h.px - c.x, h.pz - c.z) < (h.kind === 'giant' ? c.gap : 5)) return false; const [d, w] = this.stream(c.x, c.z); return d >= w + t.R + 1.2 && this.road(c.x, c.z) >= t.R * 1.3 + 2.3 && this.ahead(c.z - 2, c.z + 2).every(l => beside(l, c.x, c.z) > t.R * 1.3 + PEEP + 0.4); } };
   // the giants of a piece with their buttresses, and the earth those push up
   giants(k) { return this.get('giants', k, () => { const all = [...this.hosts(k).filter(t => t.kind === 'giant'), ...this.lay(this.GIANT, k)], near = this.wins(k, 1); for (const t of all) { t.finList = fins(t.r, t, this.road, near); t.bumps = [[t.x, t.z, t.R * 1.7 + 0.5, 0.35 + 0.25 * t.R, t.x, t.z]];
     for (const f of t.finList) { const c = Math.cos(f.a), s = Math.sin(f.a), x1 = t.x + c * f.L * 1.25, z1 = t.z + s * f.L * 1.25; if (!near.some(W => W.up < 3.5 && Math.hypot(W.x - x1, W.z - z1) < 3.4)) t.bumps.push([t.x + c * t.R, t.z + s * t.R, 0.75, 0.24 + 0.03 * f.L, x1, z1]); } } return all; }); }
@@ -141,11 +168,13 @@ export class Country {
     const put = (x, y, z, r) => { if (z > z0 - r - 4.6 && z < z1 + r + 4.6) K.add(x, y, z, r); }, tube = (a, b, r) => { const m = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.7); for (let j = 0; j < m; j++) { const t = j / m, p = [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; put(...p, r(p)); } };
     WAYS.forEach((Y, s) => { const near = wins.filter(w => w.route === s), wide = p => { let r = Y.room; for (const w of near) { const d = Math.hypot(p[0] - w.c[0], p[1] - w.c[1], p[2] - w.c[2]); if (d < 7) r = Math.min(r, lerp(Math.min(w.a, w.b), Y.room, smooth(1.2, 7, d))); } return r; }; for (let j = k * NP - 5; j < (k + 1) * NP + 5; j++) tube(this.point(s, j), this.point(s, j + 1), wide); });
     for (const w of wins) for (const d of [-4, -2.8, -1.6, -0.6, 0.6, 1.6, 2.8, 4]) { const m = Math.min(w.a, w.b), e = Math.max(w.a, w.b) - m, q = 1 - 0.12 * Math.abs(d); put(...local(w, 0, 0, d), m); if (e > 0.1) for (const s of [-1, 1]) put(...(w.a > w.b ? local(w, s * e * q, 0, d) : local(w, 0, s * e * q, d)), m * 0.97); }
-    for (const l of this.ahead(z0, z1)) tube(l.slice(0, 3), l.slice(3), () => PEEP); return K; }); }
+    for (const l of this.ahead(z0, z1)) tube(l.slice(0, 3), l.slice(3), () => PEEP);
+    const c = this.campAt((z0 + z1) / 2); if (Math.abs(c) < L) { const z = (z0 + z1) / 2 - c, q = pieceOf(z), [x, y] = this.point(0, q * NP + NP / 2); for (let h = -1.5; h < 14; h += 2) put(x, y + h, z, 3.4); }          // the air over a camp's deck
+    return K; }); }
 
   // ---- middle trees and poles
-  small(c, T, giantGap, midGap) { for (const t of T) { const D = (t.x - c.x) ** 2 + (t.z - c.z) ** 2, g = t.kind === 'giant' ? t.R * 1.5 + giantGap : midGap; if (D < g * g) return false; } const [d, w] = this.stream(c.x, c.z); if (d < w + 0.7) return false; for (const W of this.wins(c.k, 1)) if (W.fig && Math.hypot(W.fig.x - c.x, W.fig.z - c.z) < W.fig.R + 3) return false; const t = c.t; t.y0 = this.height(c.x, c.z); if (t.near) for (let y = 0; y < t.H; y += 1.5) { const a = t.axis(y); if (this.air.d(a[0], t.y0 + y, a[1]) < t.rad(y) + 0.3) return false; } return true; }
-  big(k) { return this.get('big', k, () => { for (const [s, i] of this.slots(k)) this.gap(s, i); const G = this.lay(this.GIANT, k); for (const t of G) t.y0 = this.height(t.x, t.z); const l = [...this.hosts(k), ...G]; for (const t of l) crownOf(t); return l; }); }
+  small(c, T, giantGap, midGap) { for (const t of T) { const D = (t.x - c.x) ** 2 + (t.z - c.z) ** 2, g = t.kind === 'giant' ? t.R * 1.5 + giantGap : midGap; if (D < g * g) return false; } const [d, w] = this.stream(c.x, c.z); if (d < w + 0.7 || this.camping(c.x, c.z)) return false; for (const W of this.wins(c.k, 1)) if (W.fig && Math.hypot(W.fig.x - c.x, W.fig.z - c.z) < W.fig.R + 3) return false; const t = c.t; t.y0 = this.height(c.x, c.z); if (t.near) for (let y = 0; y < t.H; y += 1.5) { const a = t.axis(y); if (this.air.d(a[0], t.y0 + y, a[1]) < t.rad(y) + 0.3) return false; } return true; }
+  big(k) { return this.get('big', k, () => { for (const [s, i] of this.slots(k)) this.gap(s, i); const G = this.lay(this.GIANT, k), m = this.mastTree(k); if (m) m.y0 = this.height(m.x, m.z); for (const t of G) t.y0 = this.height(t.x, t.z); const l = [...this.hosts(k), ...G]; for (const t of l) crownOf(t); return l; }); }
   thin = (r, x, z) => this.nz.n2(x / 19 + 40, z / 19) >= r.in(-0.75, 0.25) || this.side(x, z) > REACH;          // here and there the small ones leave a glade
   MIDA = { name: 'm', much: 'mids', ...MIDA, make: (r, x, z) => { if (!this.thin(r, x, z)) return null; const R = r.in(0.2, 0.36); return this.tree('mid', r, x, z, R, 13 + R * 32 + r.in(-1.5, 2.5), { crown: r.in(2.6, 3.6) + R * 6.5 }); }, may: c => { const T = this.round('big', c.k); return !T.some(t => t.kind === 'giant' && Math.hypot(t.x - c.x, t.z - c.z) < t.crown0 * 0.85) && this.small(c, T, 1.7, 5.5); } };
   MIDB = { name: 'n', much: 'mids', ...MIDB, make: (r, x, z) => { if (!this.thin(r, x, z)) return null; const R = Math.pow(r(), 1.4) * 0.22 + 0.08; return this.tree('mid', r, x, z, R, 8 + R * 34 + r.in(-1.5, 2.5), { crown: r.in(1.9, 2.8) + R * 5.5 }); }, may: c => this.small(c, this.round('big', c.k), 1.7, 3.1) && this.small(c, this.round('midsA', c.k), 1.7, 3.1) };
@@ -157,6 +186,7 @@ export class Country {
   spots(k) { return this.get('spots', k, () => { const r = rng(this.seed, 'shafts:' + k), T = this.round('big', k).concat(this.round('midsA', k)), out = [], [sx, sy, sz] = SUN, hl = sx * sx + sz * sz, z0 = -(k + 1) * L, z1 = -k * L;
     const free = (x, y, z) => T.every(t => { const s = ((t.x - x) * sx + (t.z - z) * sz) / hl; if (s < 0 || y + s * sy > t.y0 + t.H * 0.8) return true; return Math.hypot(x + s * sx - t.x, z + s * sz - t.z) > t.rad(Math.max(0, y + s * sy - t.y0)) + 0.1; }), spot = (x, y, z, R) => { let p = [x, y, z]; for (let i = 0; i < 14; i++) { const a = r() * 6.283, e = i ? 0.4 + i * 0.2 : 0, q = [x + Math.cos(a) * e, y, z + Math.sin(a) * e]; if (free(...q)) { p = q; break; } } out.push([...p, R]); };
     for (const W of this.wins(k)) if (W.fig ? W.end > 0 : W.level === 1 || r() < 0.5) spot(...local(W, r.bell() * 0.8, 0, r.in(1.5, 5)), r.in(0.8, 1.9)); for (let s = 0; s < WAYS.length; s++) { const P = this.way(s, k); for (let i = 9; i < P.length; i += 20) spot(P[i][0] + r.bell() * 2, P[i][1], P[i][2] + r.bell() * 2, r.in(0.9, 2.4)); }
+    const c = this.post(k); if (c && c.camp) out.push([...c.pad.p, 5]);
     const open = this.mood((z0 + z1) / 2).open; if (open > 0) { const z = r.in(z0, z1), x = this.mid(z) + r.in(-20, 20); out.push([x, this.height(x, z), z, 5 + 16 * open]); }          // a tree fell here not long ago: a clearing
     return out; }); }
   // everything of a piece that others may ask about
