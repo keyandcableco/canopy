@@ -1,9 +1,10 @@
 // Canopy — tools/fly-river.js: the robot flies the real game page up the river, and says for every kilometre how it went. Run through shoot.mjs, which gives it a hidden Chrome:
 //   node tools/shoot.mjs index.html --wait 120 --eval "KM=10,SPEED=20,$(cat tools/fly-river.js)"
+// WAY='journey' before KM: the robot lights the masts and lands at the camps
 // gap: milliseconds from one frame to the next; js: from a frame's time stamp to the end of the game's work in it; heap: MB of the page's memory; slots: MB of river on the card
 (async () => {
   const KM_ = window.KM || 10, V = window.SPEED || 20, raf = () => new Promise(r => requestAnimationFrame(t => r(t))), out = [], errs = []; addEventListener('error', e => errs.push(e.message)); addEventListener('unhandledrejection', e => errs.push(String(e.reason && e.reason.stack || e.reason)));
-  await GAME.start('cruise'); GAME.robot(V); const q = GAME.flight.quad, F = GAME.flight, S = GAME.stage, at = (l, p) => l.length ? +l[Math.min(l.length - 1, l.length * p | 0)].toFixed(1) : 0; let crashes = 0, hits = 0, windows = 0, hung = 0, holes = 0, gpu = 0, low = 1; const on = F.on; F.on = { ...on, crash: (...a) => { crashes++; out.push('crash: ' + a[0] + ' at ' + (-q.p[2]).toFixed(0) + ' m'); on.crash(...a); }, hit: (...a) => { hits++; on.hit(...a); }, window: (...a) => { windows++; on.window(...a); } };
+  await GAME.start(window.WAY || 'cruise'); GAME.robot(V); const q = GAME.flight.quad, F = GAME.flight, S = GAME.stage, at = (l, p) => l.length ? +l[Math.min(l.length - 1, l.length * p | 0)].toFixed(1) : 0; let crashes = 0, hits = 0, windows = 0, hung = 0, holes = 0, gpu = 0, low = 1; const on = F.on; F.on = { ...on, crash: (...a) => { crashes++; out.push('crash: ' + a[0] + ' at ' + (-q.p[2]).toFixed(0) + ' m'); on.crash(...a); }, hit: (...a) => { hits++; on.hit(...a); }, window: (...a) => { windows++; on.window(...a); } };
   let was = await raf(), gaps = [], js = [], t0 = was, tk = was, next = Math.floor(-q.p[2] / 1000) + 1; const end = -q.p[2] + KM_ * 1000;
   while (-q.p[2] < end && performance.now() - t0 < KM_ * 1000 / V * 1300 + 30000) {
     const t = await raf(); js.push(performance.now() - t); gaps.push(t - was); was = t; if (F.state !== 'fly') hung++; if (S.river && !S.river.ready(q.p[2])) holes++; gpu = Math.max(gpu, S.stats.gpuMs); low = Math.min(low, S.stats.scale);

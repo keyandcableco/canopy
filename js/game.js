@@ -2,7 +2,7 @@
 // heard when something happens. The flying itself is js/fly/flight.js, the camera js/fly/eye.js.
 // There are two worlds: the round jungle (J), for free flight and the dogfight, and the river (R, js/grow/river.js), in the seven-inch: for the journey (trip, js/journey/journey.js) and for Cruise. One at a time is on the card; travel() goes over.
 // All places here are true metres; only what is handed to the stage has its origin taken off (O, from stage.follow).
-//   ?plain  the grey stand-in forest       ?q=high|low  quality for this visit       ?seed=n       ?auto  straight into the air (tests and pictures)       ?auto=fight  straight into a fight, ?auto=cruise or journey up the river
+//   ?plain  the grey stand-in forest (no journey in it)       ?q=high|low  quality for this visit       ?seed=n       ?auto  straight into the air (tests and pictures)       ?auto=fight  straight into a fight, ?auto=cruise or journey up the river
 // window.GAME is there for tests: GAME.bot(flight, dt) gives the sticks; GAME.hold = true stops the loop, then GAME.run(seconds) flies on and draws one picture.
 import { SEED } from './const.js';
 import { Flight, FLIGHTS, upriver, upstream } from './fly/flight.js';
@@ -49,7 +49,7 @@ const rows = [
   { id: 'blades', label: 'Propellers', value: () => WORDS[S.blades], turn: d => setBlades(cycle([2, 3, 4], S.blades, d)), note: () => ({ 2: 'Less push, quicker to spin up, slides further.', 3: 'What it was built with.', 4: 'More push and grip, slower to spin up.' })[S.blades], when: round },
   { id: 'quality', label: 'Picture quality', value: () => quality === 'low' ? 'Low' : 'High', turn: () => setQuality(quality === 'low' ? 'high' : 'low'), note: () => quality === 'low' ? 'Plainer and lighter.' : 'For the NVIDIA card.' },
   { id: 'vol', label: 'Sound', value: () => S.vol ? Math.round(S.vol * 100) + '%' : 'Off', turn: d => setVol(S.vol + d * 0.1) },
-  { id: 'camp', label: 'Back to the camp', note: () => 'To the last camp, with a fresh pack. The masts you lit stay lit.', when: () => !!trip && !trip.free, sure: () => trip.down > 0.3 ? `It is ${trip.down.toFixed(1)} km back. Pick it once more to go.` : null },
+  { id: 'camp', label: 'Back to the camp', note: () => 'To the last camp, with a fresh pack. The masts you lit stay lit.', when: () => !!trip && !trip.free, sure: () => trip.back > 0.3 ? `It is ${trip.back.toFixed(1)} km back. Pick it once more to go.` : null },
   { id: 'again', label: 'Start again', note: () => trip ? `Back to the first camp${masts() ? `, with all ${some(masts(), 'mast')} dark again` : ''}.` : R && reached() ? `Back to where the river begins. You have come to kilometre ${km(reached())}.` : '', sure: () => trip && masts() ? `This puts out ${masts() === 1 ? 'the mast' : `all ${masts()} masts`} you lit. Pick it once more to do it.` : null },
   { id: 'river', label: 'Another river', note: () => 'The same jungle, another valley, and masts that nobody has lit.', when: () => !!trip && trip.free && !Q.has('seed') },
   { id: 'fight', label: 'Dogfight', when: () => !fight },
@@ -122,8 +122,10 @@ function duelOff() { if (!fight) return; fight.end(); fight = null; for (const x
 async function play_(what) { if (state === 'load') return; if (!there(what) && !await reach(what)) what = 'free'; state = 'pause'; resume(); if (what === 'fight') duelOn(); else { duelOff(); off(); } glitch = 0.9; cut(); hud.hush(); }
 async function again() { if (trip) { keepTrip(null); trip = null; await play_('journey'); return; } if (R) { keepRiver(0); best = 0; if (Math.floor(-flight.home.p[2] / PIECE) || !R.ready(flight.home.p[2])) { await reach('cruise'); state = 'pause'; resume(); } } if (fight) duelOn(); else flight.start(); glitch = 0.9; cut(); hud.hush(); }
 // back to the last camp with a fresh pack: at once if it still stands behind you, else behind the loading page
-async function home() { if (!trip || state === 'load') return; const s = trip.toCamp(); if (trip.posts.has(s.at)) { trip.begin(); homeT = 0; } else { try { await onwards(s); } catch (e) { console.error(e); await reach('free'); } state = 'pause'; resume(); off(); } glitch = 0.9; cut(); hud.hush(); }
-async function another() { save('bed', RIVERS[(RIVERS.indexOf(bed()) + 1) % RIVERS.length]); trip = null; await play_('journey'); }
+function home() { if (trip) return rejoin(trip.toCamp()); }
+// to the mast or camp that s says
+async function rejoin(s) { if (!trip || state === 'load') return; if (trip.posts.has(s.at)) { trip.begin(); homeT = 0; } else { try { await onwards(s); } catch (e) { console.error(e); await reach('free'); } state = 'pause'; resume(); off(); } glitch = 0.9; cut(); hud.hush(); }
+async function another() { save('bed', RIVERS[(RIVERS.indexOf(bed()) + 1) % RIVERS.length]); if (saved()?.done) keepTrip(null); trip = null; await play_('journey'); }
 function pause() { if (state !== 'play') return; state = 'pause'; sound.click(false); dirty = 1; menu.show('pause'); if (R) hud.wake(); else hud.visible = false; }
 function resume() { if (state !== 'pause') return; state = 'play'; ramp = 0.1; sound.click(true); menu.show(null); hud.visible = true; last = performance.now(); }
 
@@ -144,11 +146,11 @@ const TRIP = {
   camp: (m, P) => { if (m < LAST) hud.say('CAMP ' + m / STAGE, 'LAND ON THE DECK FOR A FRESH PACK', 4); },
   pack: m => { sound.pack(); glitch = 1; cut(); hud.say('FRESH PACK', '', 2.4); },
   back: (why, to) => { if (why !== 'range' && why !== 'empty' && to) hud.say('', 'BACK TO THE LAST CLEAR SPOT', 1.8); },
-  empty: () => { homeT = 2.4; hud.say('PACK EMPTY', 'BACK TO THE LAST CAMP', 3, 3); },
+  empty: () => { homeT = 2.4; trip.toCamp(); hud.say('PACK EMPTY', 'BACK TO THE LAST CAMP', 3, 3); },
   end: () => { hud.say('ALL THE WAY UP', 'THE RIVER GOES ON. SO CAN YOU', 7); },
   keep: () => keepTrip(trip.s)
 };
-function along(dt) { trip.step(dt); if (homeT > 0 && (homeT -= dt) <= 0) { homeT = 0; home(); return; } const w = trip.warn; if ((beepT -= dt) < 0 && (w === 'pack' || w === 'last') && flight.state === 'fly') { beepT = w === 'last' ? 1.6 : 7; sound.low(w === 'last'); } const k = trip.making || trip.swap / TUNE.swap; if (k > 0 && (linkT -= dt) < 0) { linkT = 0.16; sound.linking(k); } }
+function along(dt) { trip.step(dt); if (homeT > 0 && (homeT -= dt) <= 0) { homeT = 0; home(); return; } if (trip.stranded) { trip.stranded = false; rejoin(trip.s); return; } const w = trip.warn; if ((beepT -= dt) < 0 && (w === 'pack' || w === 'last') && flight.state === 'fly') { beepT = w === 'last' ? 1.6 : 7; sound.low(w === 'last'); } const k = trip.making || trip.swap / TUNE.swap; if (k > 0 && (linkT -= dt) < 0) { linkT = 0.16; sound.linking(k); } }
 function onStreak(n) { if (fight || R) return; if (n > 1) sound.over(); if (n > 3) hud.say(n + ' IN A ROW', 'BEST ' + flight.best, 2); }
 
 // ---------------------------------------------------------------- each frame

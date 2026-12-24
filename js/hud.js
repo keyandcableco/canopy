@@ -78,9 +78,9 @@ export class Hud {
 
   // the journey: what the pack still gives and how far the camps are, ahead (u) and behind (d); the link, and the next mast
   _trip(J, lost) {
-    const km = v => (v < 9.95 ? v.toFixed(1) : String(Math.round(v))) + ' KM', pc = Math.round(J.soc * 100), r = Math.round(J.range * 10), tone = J.soc < 0.1 ? RED : J.soc < 0.25 ? AMBER : WHITE; if (this.num('volt', pc * 1000 + r)) this.put('volt', 'b ' + pc + '%  ' + km(J.range), tone);
+    const km = v => (v < 9.95 ? v.toFixed(1) : String(Math.round(v))) + ' KM', pc = Math.round(J.soc * 100), r = Math.round(J.range * 10), tone = J.soc < 0.1 ? RED : J.soc < 0.25 ? AMBER : WHITE; if (J.free) this.put('volt', ''); else if (this.num('volt', pc * 1000 + r)) this.put('volt', 'b ' + pc + '%  ' + km(J.range), tone);
     const up = Math.round(J.up * 10), dn = Math.round(J.down * 10), m = J.mast.m; if (J.free) { if (this.num('win', dn)) this.put('win', km(-J.f.quad.p[2] / 1000)); if (this.num('sig', 0)) this.put('sig', 'akv'); if (this.num('time', 0)) { this.put('time', ''); this.put('run', ''); } return; }
-    if (this.num('win', up)) this.put('win', 'u CAMP ' + km(J.up), J.range < J.up ? AMBER : WHITE); if (this.num('run', dn)) this.put('run', 'd CAMP ' + km(J.down)); let n = 0; const db = lost ? -99 : J.db; for (const v of [1, 4, 8, 13, 18]) if (db > v) n++; const d = Math.max(0, Math.round(lost ? 0 : J.db)); if (this.num('sig', n * 100 + d)) this.put('sig', d + ' DB a' + BARS[n], n < 2 ? RED : n < 3 ? AMBER : WHITE);
+    if (this.num('win', up)) this.put('win', up ? 'u CAMP ' + km(J.up) : '', J.range < J.up ? AMBER : WHITE); if (this.num('run', dn)) this.put('run', 'd CAMP ' + km(J.down)); let n = 0; const db = lost ? -99 : J.db; for (const v of [1, 4, 8, 13, 18]) if (db > v) n++; const d = Math.max(0, Math.round(lost ? 0 : J.db)); if (this.num('sig', n * 100 + d)) this.put('sig', d + ' DB a' + BARS[n], n < 2 ? RED : n < 3 ? AMBER : WHITE);
     const far = Math.round(J.mast.d / 10); if (this.num('time', m * 1000 + far)) this.put('time', m < 0 ? '' : (J.camp(m) ? 'CAMP ' + m / J.stage : 'MAST ' + m) + '  ' + far * 10 + 'M'); }
 
   // the score, at the top: yours amber, its cyan, and beside each as many marks as it takes to win

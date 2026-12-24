@@ -54,7 +54,7 @@ Up the river in the long-range seven-inch, camp by camp. The first river has 36 
 - **The pack is real.** Bottom left: how much is left and how many kilometres that is, the way you fly. Top left: how far to the next camp and back to the last one.
 - **Camps.** Every twelfth stop is a deck over the stream. Come down on it, or hover just over it, for a fresh pack.
 - **A crash** costs the last 100 to 200 metres, and the pack is what it was there. **An empty pack** puts you back at the last camp with a full one. Lit masts stay lit.
-- **In the pause menu:** back to the camp, start again (all masts dark), and after the third camp another river.
+- **In the pause menu:** back to the camp, start again (all masts dark), and after the third camp another river (Cruise goes there too).
 
 ## Cruise
 
