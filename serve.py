@@ -103,14 +103,34 @@ class H(http.server.SimpleHTTPRequestHandler):
             sys.stderr.write("%s\n" % (fmt % a))
 
 
+def card():
+    """What to put before a command to run it, window and all, on the NVIDIA card; [] when there is none. Builds tools/card-window.c (which says why) the first time."""
+    src = os.path.join(HERE, "tools", "card-window.c")
+    lib = os.path.expanduser("~/.local/share/canopy/lib")
+    so = os.path.join(lib, "libGL.so.1")
+    if not shutil.which("optirun"):
+        return []
+    try:
+        if not os.path.exists(so) or os.path.getmtime(so) < os.path.getmtime(src):
+            os.makedirs(lib, exist_ok=True)
+            subprocess.run(["gcc", "-shared", "-fPIC", "-O2", "-o", so + ".new", src, "-Wl,-soname,libGL.so.1", "-l:libX11.so.6"], check=True)
+            os.replace(so + ".new", so)
+    except (OSError, subprocess.CalledProcessError) as e:
+        print("no NVIDIA window, so on the Intel graphics:", e, flush=True)
+        return []
+    # optirun sets the library path for its bridge; ours has to come before that, so it is added inside
+    return ["optirun", "sh", "-c", 'LD_LIBRARY_PATH="$0:$LD_LIBRARY_PATH" exec "$@"', lib]
+
+
 def browser(url, intel=False):
     """The command for the game's own window. Its own Chrome profile: full screen and sound from the start (a radio's stick doesn't count as the click a page needs before
     it may make a sound), no extensions slowing it down, and the settings kept apart from everyday browsing."""
     prof = os.path.expanduser("~/.local/share/canopy/chrome")
     os.makedirs(prof, exist_ok=True)
     cmd = ["google-chrome", f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", f"--app={url}", "--start-fullscreen"]
-    if not intel and shutil.which("optirun"):        # the GTX sits behind the Intel chip: optirun starts a program on it
-        cmd = ["optirun", cmd[0], "--use-angle=gl", "--ignore-gpu-blocklist"] + cmd[1:]
+    nvidia = [] if intel else card()                 # the GTX sits behind the Intel chip: optirun starts a program on it
+    if nvidia:
+        cmd = nvidia + [cmd[0], "--use-angle=gl", "--ignore-gpu-blocklist"] + cmd[1:]
     return cmd
 
 
@@ -142,4 +162,6 @@ def main(port=PORT, show=False, intel=False):
 
 
 if __name__ == "__main__":
+    if "--card" in sys.argv:                         # for tools/shoot.mjs --window
+        print(json.dumps(card())); sys.exit()
     main(show="--open" in sys.argv, intel="--intel" in sys.argv)

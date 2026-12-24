@@ -16,10 +16,10 @@ export class Hud {
     const c = () => root.appendChild(document.createElement('canvas')); this.root = root; this.c = c(); this.g = this.c.getContext('2d'); this.h = c(); this.hg = this.h.getContext('2d'); this.h.className = 'horizon'; this.on = true; this.shown = false; this.note = 0; this.key = {}; this.f = {}; this.horizon = NaN; this.tick = 0; this.resize();
   }
   resize() {
-    const k = Math.min(devicePixelRatio || 1, 1.5), W = Math.round(innerWidth * k), H = Math.round(innerHeight * k), z = this.z = Math.max(11, Math.round(H * 0.0185)); this.c.width = W; this.c.height = H; this.cw = Math.round(z * 1.0); this.ch = Math.round(z * 1.7);
+    const k = Math.min(devicePixelRatio || 1, 1.5), W = Math.round(innerWidth * k), H = Math.round(innerHeight * k), z = this.z = Math.max(11, Math.round(H * 0.021)); this.c.width = W; this.c.height = H; this.cw = Math.round(z * 1.0); this.ch = Math.round(z * 1.7);
     // the sheet: every character once, a dark stroke under a white one
     const s = this.sheet = document.createElement('canvas'); s.width = this.cw * CODES.length; s.height = this.ch; const g = s.getContext('2d'); g.lineCap = g.lineJoin = 'round'; this.at = {};
-    CODES.forEach((ch, i) => { this.at[ch] = i; const p = new Path2D(G[ch]), q = z / 6; g.setTransform(q, 0, 0, q, i * this.cw + (this.cw - 4 * q) / 2, (this.ch - z) / 2); g.strokeStyle = 'rgba(0,0,0,.78)'; g.lineWidth = Math.max(3.4, z * 0.21) / q; g.stroke(p); g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, z * 0.098) / q; g.stroke(p); });
+    CODES.forEach((ch, i) => { this.at[ch] = i; const p = new Path2D(G[ch]), q = z / 6; g.setTransform(q, 0, 0, q, i * this.cw + (this.cw - 4 * q) / 2, (this.ch - z) / 2); g.strokeStyle = 'rgba(0,0,0,.78)'; g.lineWidth = Math.max(3.8, z * 0.25) / q; g.stroke(p); g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, z * 0.125) / q; g.stroke(p); });
     // where each line sits: x, y in cells' pixels, and which way it grows
     const mx = Math.round(W * 0.045), my = Math.round(H * 0.055), R = this.ch * 1.12, F = (id, x, y, align) => { this.f[id] = { x: Math.round(x), y: Math.round(y), align, was: '', x0: 0 }; this.key[id] = NaN; };
     F('win', mx, my, 0); F('run', mx, my + R, 0); F('time', W - mx, my, 2); F('volt', mx, H - my - this.ch - R, 0); F('speed', mx, H - my - this.ch, 0); F('high', W - mx, H - my - this.ch, 2); F('mode', W - mx, H - my - this.ch - R, 2); F('say', W / 2, my, 1); F('sub', W / 2, my + R, 1); F('warn', W / 2, H * 0.3, 1);
