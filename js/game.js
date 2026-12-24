@@ -35,7 +35,7 @@ const rows = [
 
 // ---------------------------------------------------------------- what there is
 const canvas = $('view'), hud = new Hud($('osd')), eye = new Eye(), menu = new Menu($('ui'), rows, { pick: id => { if (id === 'resume') resume(); if (id === 'again') { resume(); again(); } } }), L = { fpv: 0, blur: 0, noise: 0, static: 0 };
-let stage, J, flight, craft, line, sound, state = 'load', dev = 'keys', kind = 'keys', t = 0, last = 0, glitch = 0, ramp = 1, clicked = false, frozen = false, dirty = 0, picks = {}, flick = 0, flickT = 0;
+let stage, J, flight, craft, line, sound, state = 'load', dev = 'keys', kind = 'keys', t = 0, last = 0, glitch = 0, ramp = 1, clicked = false, frozen = false, dirty = 0, picks = {}, flick = 0, flickT = 0, gone = false;
 if (!S.osd) hud.toggle();
 addEventListener('error', e => console.error('PAGE ' + e.message + ' ' + (e.filename || '') + ':' + e.lineno)); addEventListener('unhandledrejection', e => console.error('PAGE ' + (e.reason && e.reason.stack || e.reason)));
 
@@ -79,7 +79,7 @@ function onWindow(w, fresh) { const n = flight.windows.length, all = fresh && fl
 function onStreak(n) { if (n > 1) sound.over(); if (n > 3) hud.say(n + ' IN A ROW', 'BEST ' + flight.best, 2); }
 
 // ---------------------------------------------------------------- each frame
-function frame(now) { requestAnimationFrame(frame); const dt = clamp((now - last) / 1000, 0, 0.05); last = now; if (!GAME.hold && dt > 0) step(dt, true); }
+function frame(now) { requestAnimationFrame(frame); const dt = clamp((now - last) / 1000, 0, 0.05); last = now; if (!GAME.hold && !gone && dt > 0) step(dt, true); }
 function step(dt, show) {
   Input.poll(); if (state === 'title') title(dt); else if (state === 'pause') paused(dt); else if (state === 'play') play(dt);
   if (show && (state !== 'pause' || dirty > 0)) { if (dirty > 0) dirty--; draw(state === 'pause' ? 0 : dt); } Input.endFrame(); clicked = false;
@@ -93,7 +93,8 @@ function play(dt) {
   const i = GAME.bot ? (BOT.st = GAME.bot(flight, dt) || BOT.st, BOT) : Input.read(dev, dt), h = i.hit; if (!i.live) { setDev('keys', 'keys'); pause(); menu.note.textContent = 'The controller is gone. Plug it back in and move its sticks, or fly with the keys.'; return; }
   if (i !== BOT) { act(h); if (dev !== 'keys') act(Input.read('keys', dt).hit); if (state !== 'play') return; for (const a in i.picks) { const v = i.picks[a]; if (picks[a] === v) continue; picks[a] = v; if (a === 'view') setView(v); else if (a === 'mode') setMode(v); } if (i.dial && S.view === 'fpv') { S.tilt = clamp(S.tilt + i.dial * dt * 45, -20, 60); craft.setTilt(S.tilt); GAME.tilted = true; } else if (GAME.tilted) { GAME.tilted = false; S.tilt = Math.round(S.tilt); keep(); } }
   // a radio has to show its throttle at the bottom once before it may fly
-  const st = flight.st, s = i.st || i; frozen = i.gate !== 'ready'; st.roll = s.roll; st.pitch = s.pitch; st.yaw = s.yaw; st.thr = frozen ? 0 : s.thr; ramp = Math.min(1, ramp + dt * 1.8); const d = dt * ramp; t += d; if (!frozen || flight.state === 'hang') flight.step(d); gate = i.gate;
+  const st = flight.st, s = i.st || i; frozen = i.gate !== 'ready'; st.roll = s.roll; st.pitch = s.pitch; st.yaw = s.yaw; st.thr = frozen ? 0 : s.thr; ramp = Math.min(1, ramp + dt * 1.8); if (frozen && flight.state === 'fly') flight.float([...flight.quad.p], flight.quad.heading());      // the radio must show its throttle again: hang meanwhile, or it would drop the moment the stick is down
+  const d = dt * ramp; t += d; if (!frozen || flight.state === 'hang') flight.step(d); gate = i.gate;
 }
 let gate = 'ready'; const BOT = { live: true, gate: 'ready', hit: {}, st: null };
 function act(h) { if (h.back) { pause(); return; } if (h.view) setView(cycle(VIEWS.map(v => v.id), S.view, 1)); if (h.mode) { setMode(cycle(FLIGHTS.map(f => f.id), flight.flight, 1)); sound.click(true); hud.say(nameOf(FLIGHTS, flight.flight), '', 1.2); } if (h.reset) again(); if (h.hide) { S.osd = hud.toggle(); keep(); } }
@@ -105,7 +106,7 @@ function lens(fpv, dt) {
   // breaking up: a burst after a knock, more and more of it towards the edge, all of it when the signal is lost
   glitch = Math.max(0, glitch - dt * (glitch > 0.5 ? 2.6 : 1.4)); let s = glitch * glitch; if ((flickT -= dt) < 0) { flickT = 0.04 + Math.random() * 0.22; flick = Math.random(); }
   if (state === 'play' || state === 'pause') { const g = flight.signal; if (g > 0) s = Math.max(s, g * g * 0.5 + (flick < g * 0.75 ? 0.25 + g * 0.5 : 0)); if (flight.state === 'tumble') s = Math.max(s, 0.16 + 0.25 * flick, clamp((flight.stateT - TUMBLE + 0.1) / 0.1, 0, 1)); if (flight.state === 'lost') s = 1; }
-  L.fpv = fpv; L.blur = fpv > 0.9 ? 0.6 : 0.5; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = clamp(s, 0, 1); stage.lens(L);
+  L.fpv = fpv; L.blur = fpv > 0.9 ? 0.6 : 0.5; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = state === 'pause' ? 0 : clamp(s, 0, 1); stage.lens(L);
 }
 function look() { const c = stage.camera; c.position.set(eye.p[0], eye.p[1], eye.p[2]); c.quaternion.set(eye.q[0], eye.q[1], eye.q[2], eye.q[3]); if (Math.abs(c.fov - eye.fov) > 0.01) { c.fov = eye.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(); }
 function draw(dt) {
@@ -115,7 +116,9 @@ function draw(dt) {
 
 addEventListener('resize', () => { if (!stage) return; fit(); hud.resize(); dirty = 24; });
 addEventListener('pointerdown', () => { clicked = true; if (sound) sound.unlock(); }); addEventListener('keydown', () => { if (sound) sound.unlock(); });
-addEventListener('blur', () => { if (state === 'play' && !Q.has('auto') && !GAME.bot) pause(); }); addEventListener('gamepaddisconnected', e => Input.forget(e.gamepad.index)); document.addEventListener('visibilitychange', () => { last = performance.now(); });
+addEventListener('blur', () => { if (state === 'play' && !Q.has('auto') && !GAME.bot) pause(); }); addEventListener('gamepaddisconnected', e => Input.forget(e.gamepad.index)); document.addEventListener('visibilitychange', () => { last = performance.now(); if (sound) document.hidden ? sound.c.suspend() : sound.c.resume(); });      // a hidden page gets no more frames, so nothing would turn the motors down
+// the graphics driver dropped the page (it can, after the laptop slept): load again, but not over and over
+canvas.addEventListener('webglcontextlost', () => { if (gone) return; gone = true; if (sound) sound.c.suspend(); hud.visible = false; menu.show('load'); const k = 'canopy-lost', was = +sessionStorage.getItem(k) || 0; sessionStorage.setItem(k, Date.now()); if (Date.now() - was < 60000) menu.fail('The graphics card dropped the picture twice. Close the window and start Canopy again.'); else { menu.progress(0, 'The graphics card dropped the picture. Loading again'); setTimeout(() => location.reload(), 1500); } });
 
 const GAME = window.GAME = {
   bot: null, hold: false, tilted: false, S, hud, eye, menu, L, Input, get flight() { return flight; }, get stage() { return stage; }, get sound() { return sound; }, get craft() { return craft; }, get state() { return state; }, get line() { return line; }, get J() { return J; }, get t() { return t; },

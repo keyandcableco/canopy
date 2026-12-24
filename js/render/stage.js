@@ -65,7 +65,10 @@ export class Stage {
     this.rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }); this.renderer.setRenderTargetFramebuffer(this.rt, this.f.hdrz.id); this.setScale(1); this.fresh = true; if (this.guestU) this.shareTextures();
   }
   setScale(s) { const q = QUALITY[this.quality]; this.scale = Math.max(q.min / q.scale, Math.min(1, s)); this.rw = Math.max(8, Math.floor(this.W * this.scale / 8) * 8); this.rh = Math.max(8, Math.floor(this.H * this.scale / 8) * 8); this.stats.scale = +(this.scale * q.scale).toFixed(3); }
-  async setQuality(q) { if (q === this.quality || !QUALITY[q]) return; this.quality = q; this.g.programs.filter(P => Object.values(this.p).includes(P)).forEach(P => this.gl.deleteProgram(P.p)); this.g.programs = this.g.programs.filter(P => !Object.values(this.p).includes(P)); const { gl, g } = this; if (this.sun.size !== QUALITY[q].sun) { gl.deleteProgram(this.sun.pSunny.p); g.programs = g.programs.filter(P => P !== this.sun.pSunny); g.drop(this.sun.fb, this.sun.tex, this.sun.sky, this.sun.sunny); this.sun = null; } this.programs(); const { w, h } = this; this.w = 0; this.resize(w, h); await g.ready(); if (this.world) await this.setWorld(this.world); }
+  // one change at a time: asked again meanwhile, the last wish counts. Nothing is drawn until the new one stands
+  async setQuality(q) { if (!QUALITY[q] || !this.turning && q === this.quality) return; this.wish = q; return this.turning ||= (async () => { try { while (this.wish !== this.quality) await this.change(this.wish); } finally { this.turning = null; } })(); }
+  async change(q) { this.busy = true; try { await this.rebuild(q); } finally { this.busy = false; } }
+  async rebuild(q) { this.quality = q; this.g.programs.filter(P => Object.values(this.p).includes(P)).forEach(P => this.gl.deleteProgram(P.p)); this.g.programs = this.g.programs.filter(P => !Object.values(this.p).includes(P)); const { gl, g } = this; if (this.sun.size !== QUALITY[q].sun) { gl.deleteProgram(this.sun.pSunny.p); g.programs = g.programs.filter(P => P !== this.sun.pSunny); g.drop(this.sun.fb, this.sun.tex, this.sun.sky, this.sun.sunny); this.sun = null; } this.programs(); const { w, h } = this; this.w = 0; this.resize(w, h); await g.ready(); if (this.world) await this.setWorld(this.world); }
   lens(o) { Object.assign(this.fx, o); }
   snap() { this.fresh = true; }      // after a jump cut: forget the last frames, meter at once
 
@@ -94,7 +97,7 @@ export class Stage {
   }
 
   render(dt = 0, t = 0) {
-    const t0 = performance.now(), { g, gl, t: T, f: B, p, clock, sun: S, assets: A, fx, look: L } = this; if (!this.world) return; clock.poll(); if (clock.ms) this.stats.gpuMs = +clock.ms.toFixed(2); this.govern(); const fresh = this.fresh, q = QUALITY[this.quality]; this.writeFrame(dt, t); const w = this.rw, h = this.rh, n = this.n;
+    const t0 = performance.now(), { g, gl, t: T, f: B, p, clock, sun: S, assets: A, fx, look: L } = this; if (!this.world || this.busy) return; clock.poll(); if (clock.ms) this.stats.gpuMs = +clock.ms.toFixed(2); this.govern(); const fresh = this.fresh, q = QUALITY[this.quality]; this.writeFrame(dt, t); const w = this.rw, h = this.rh, n = this.n;
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.colorMask(true, true, true, true); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.CULL_FACE); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     if (!clock.each) clock.start('frame');
     g.bind(B.gbuf, w, h); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.forest.draw(this.eye, this.vpn.elements, this.reach, clock);
