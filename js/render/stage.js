@@ -1,13 +1,16 @@
 // Canopy — js/render/stage.js: the picture. Owns the frame from the first leaf to the last bit of video noise:
 //   G-buffer (forest.js) > half-size distance, occlusion > marched mist > one light per pixel, water, sky > flashes (a fight) > guests (three.js) and motes > smoothing over time > motion blur
 //   > sparks, smoke, the fence > glow and exposure > lens, film curve, FPV faults.
+// Two worlds can stand in it, one at a time: the round jungle (setWorld: forest.js, light.js) and the endless river (setRiver: rolling.js, sunroll.js), which comes and goes in pieces.
 import * as THREE from '../../vendor/three.module.min.js';
 import { SUN, HALF } from '../const.js';
 import { Gfx, GpuClock } from './gl.js';
 import { FRAME, FRAME_VEC4, FULL_VS } from './glsl.js';
 import { loadAssets } from './assets.js';
 import { Forest } from './forest.js';
+import { Rolling } from './rolling.js';
 import { SunMap, lightFS, guestVS, guestFS } from './light.js';
+import { SunRoll } from './sunroll.js';
 import { linFS, aoFS, aoBlurFS, marchFS, airBlurFS, moteVS, moteFS } from './air.js';
 import { taaFS, smearFS, blurFS, downFS, upFS, meterFS, lensFS } from './post.js';
 import { Flashes, FLASH, flashFS, flashBox } from './flash.js';
@@ -35,7 +38,7 @@ export class Stage {
     this.canvas = canvas; this.quality = quality; const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' }); r.autoClear = false; r.setPixelRatio(1);
     const g = this.g = new Gfx(r.getContext()), gl = this.gl = g.gl; this.clock = new GpuClock(g);
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(77.6, 16 / 9, .05, 700); this.camera.position.set(0, 3, 0); this.look = { ...LOOK };
-    this.uFrame = g.ubo('Frame', FRAME_VEC4 * 16); this.frame = new Float32Array(FRAME_VEC4 * 4); this.forest = new Forest(g, HALF); this.guestCam = new THREE.PerspectiveCamera(); this.guestCam.matrixAutoUpdate = false; this.guestCam.matrixWorldAutoUpdate = false;
+    this.uFrame = g.ubo('Frame', FRAME_VEC4 * 16); this.frame = new Float32Array(FRAME_VEC4 * 4); this.forest = this.round = new Forest(g, HALF); this.roll = this.river = null; this.O = [0, 0]; this.guestCam = new THREE.PerspectiveCamera(); this.guestCam.matrixAutoUpdate = false; this.guestCam.matrixWorldAutoUpdate = false;
     this.fx = { fpv: 1, blur: 1, noise: 1, static: 0 }; this.stats = { gpuMs: 0, cpuMs: 0, tris: 0, calls: 0, scale: 1 }; this.auto = true; this.scale = 1; this.n = 0; this.world = null; this.guests = [];
     this.vp = new THREE.Matrix4(); this.vpn = new THREE.Matrix4(); this.prev = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.proj = new THREE.Matrix4(); this.eye = [0, 0, 0]; this.eye0 = [0, 0, 0]; this.jit = [0, 0]; this.v3 = new THREE.Vector3(); this.seedN = 0;
     this.flashes = new Flashes(); this.sparks = new Sparks(g, quality); this.fence = new Fence(g); this.shock = [0, 0, 0, 0];      // what a fight adds: js/fight/fx.js fills them
@@ -43,19 +46,47 @@ export class Stage {
     this.programs(); this.w = this.h = 0; this.resize(canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height); this.fresh = true;
   }
   programs() {
-    const g = this.g, q = QUALITY[this.quality], P = (n, fs, d) => g.program(n, FULL_VS, fs, d);
-    this.p = { lin: P('lin', linFS), ao: P('ao', aoFS, { TAPS: q.TAPS }), aoBlur: P('ao blur', aoBlurFS), march: P('march', marchFS, { STEPS: q.STEPS }), airBlur: P('air blur', airBlurFS), light: P('light', lightFS), flash: P('flash', flashFS, { STEPS: q.steps }), taa: P('taa', taaFS), smear: P('smear', smearFS), blur: P('motion blur', blurFS), down: P('down', downFS), up: P('up', upFS), meter: P('meter', meterFS), lens: P('lens', lensFS, q.detail ? {} : { LITE: 1 }), mote: g.program('motes', moteVS, FRAME + moteFS) };
-    this.sun ||= new SunMap(g, SUN, q.sun); this.flashes.max = q.flashes; this.sparks.setQuality(this.quality);
+    const g = this.g, q = QUALITY[this.quality], P = (n, fs, d) => g.program(n, FULL_VS, fs, d); this.both = {};
+    this.p = { lin: P('lin', linFS), ao: P('ao', aoFS, { TAPS: q.TAPS }), aoBlur: P('ao blur', aoBlurFS), airBlur: P('air blur', airBlurFS), taa: P('taa', taaFS), smear: P('smear', smearFS), blur: P('motion blur', blurFS), down: P('down', downFS), up: P('up', upFS), meter: P('meter', meterFS), lens: P('lens', lensFS, q.detail ? {} : { LITE: 1 }), ...this.lit() };
+    this.sun ||= new (this.river ? SunRoll : SunMap)(g, SUN, q.sun); this.flashes.max = q.flashes; this.sparks.setQuality(this.quality);
   }
+
+  // the passes that know in which world they are, for the one that stands now
+  lit() { const { g } = this, q = QUALITY[this.quality], w = this.river ? 'RIVER' : 'ROUND', d = { [w]: 1 }; return this.both[w] ||= { march: g.program('march', FULL_VS, marchFS, { STEPS: q.STEPS, ...d }), light: g.program('light', FULL_VS, lightFS, d), flash: g.program('flash', FULL_VS, flashFS, { STEPS: q.steps, ...d }), mote: g.program('motes', moteVS, FRAME + moteFS, d) }; }
 
   async load(url, onProgress = () => {}, json = null) { this.assets = await loadAssets(this.g, url, onProgress, json); this.meshes = this.assets.meshes; this.forest.setAssets(this.assets); await this.g.ready(); this.sparks.bake(this.quality === 'low'); }
 
   async setWorld(jungle, onProgress = () => {}) {
+    if (this.river) { this.world.on = {}; this.river.close(); this.river = null; this.forest = this.round; this.O[0] = this.O[1] = 0; this.sun.drop(); this.sun = new SunMap(this.g, SUN, QUALITY[this.quality].sun); Object.assign(this.p, this.lit()); }
     const q = QUALITY[this.quality], { g, gl, forest: F, sun: S } = this, G = jungle.ground; await g.ready(); this.world = jungle; onProgress(.05); F.setWorld(jungle, { density: q.density }); onProgress(.5); await new Promise(r => setTimeout(r, 0));
     let y0 = 1e9, y1 = -1e9; for (const h of G.h) if (h < y0) y0 = h; for (const set of [F.bark, F.cell]) for (let i = 0; i < set.n; i++) y1 = Math.max(y1, set.box[i * 6 + 4]); this.low = y0; this.top = y1; S.fit(HALF, y0 - 1, y1 + 1); S.volumes(jungle.sky);
     F.setDetail(q.lod, q.reach); this.writeFrame(0, 0); g.bind(S.fb, S.size, S.size); gl.clearDepth(1); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); F.drawShadow(this.quality === 'high' ? 1 : 2); onProgress(.85); await new Promise(r => setTimeout(r, 0));
     S.drawVolume(); this.fresh = true; F.fall = q.fall; F.litter = q.litter; onProgress(1);
     const u = this.guestU; if (u) this.shareTextures();
+  }
+
+  // ---- the river. R: js/grow/river.js. Loads the pieces that stand, then takes them as they come. stage.river (rolling.js) tells what is on the card: river.ready(z)
+  async setRiver(R, onProgress = () => {}) {
+    const q = QUALITY[this.quality], { g } = this, was = this.busy, first = this.world !== R; this.busy = true;
+    try {
+      const F = this.roll ||= new Rolling(g, this.round.uDraw); F.setAssets(this.assets); if (!this.river) { this.round.free(); this.sun.drop(); this.river = F; this.sun = new SunRoll(g, SUN, q.sun); } else if (first) { this.world.on = {}; F.close(); this.sun.drop(); this.sun = new SunRoll(g, SUN, q.sun); }
+      this.forest = F; this.world = R; Object.assign(this.p, this.lit()); await g.ready(); const S = this.sun; F.landed = s => S.landed(F, s); F.begin(); F.setDetail(q.lod, q.reach); F.thinAll(q.density); F.fall = q.fall; F.litter = q.litter; onProgress(.05);
+      if (first) { const { p, yaw } = R.spawn, O = this.follow(p[0], p[2]), C = this.camera; F.move(O); C.position.set(p[0] - O[0], p[1], p[2] - O[1]); C.rotation.set(0, yaw, 0); for (const k of [...R.pieces.keys()].sort((a, b) => a - b)) F.add(R.pieces.get(k)); R.on = { add: piece => F.add(piece), drop: k => F.drop(k) }; }
+      await this.catchUp(x => onProgress(.05 + .95 * x)); if (this.guestU) this.shareTextures(); onProgress(1);
+    } finally { this.busy = was; }
+  }
+  // the river's places are true metres, however far out; the card counts from O, which moves along in steps of 256 m. Once a frame, before the camera is placed: O = follow(x, z), and everything
+  // the stage is handed (camera, guests, flashes) is the true place less O. What the last frame left behind moves along, so nothing shows
+  follow(x, z) {
+    const { O } = this; if (!this.river || Math.abs(x - O[0]) <= 160 && Math.abs(z - O[1]) <= 160) return O; const dx = Math.round(x / 256) * 256 - O[0], dz = Math.round(z / 256) * 256 - O[1], { eye, mover: m } = this; O[0] += dx; O[1] += dz;
+    this.vpn.multiply(m.t.makeTranslation(dx, 0, dz)); eye[0] -= dx; eye[2] -= dz; for (const M of [m.now, m.was]) { M.elements[12] -= dx; M.elements[14] -= dz; } this.river.move(O); return O;
+  }
+  // a little each frame: the next bytes of a new piece, and one tile of light. (A tile costs the card about a millisecond, so there are fewer bytes beside it; and where the eye stands without light, after a jump, it hurries)
+  tend() { const { river: F, sun: S, clock } = this, l = this.quality === 'high' ? 1 : 2; clock.mark('light tiles'); const did = S.work(F, l); if (did && S.bare) for (let i = 0; i < 3; i++) S.work(F, l); clock.mark('new pieces'); F.feed(did ? 1 << 18 : 1 << 19, this.eye[2]); }
+  // all of that at once: before the first picture, and for a still after a jump
+  async catchUp(onProgress = () => {}) {
+    const { river: F, sun: S } = this, rest = () => new Promise(r => setTimeout(r, 0)); if (!F) return; this.fresh = true; this.writeFrame(0, 0); let n = 0;
+    while (F.feed(4 << 20, this.eye[2])) { onProgress(.6 * (1 - Math.exp(-(++n) / 12))); await rest(); } n = 0; while (S.work(F, this.quality === 'high' ? 1 : 2)) { if (++n % 6 === 0) { onProgress(.6 + .4 * Math.min(1, n / 128)); await rest(); } if (n % 32 === 0) this.writeFrame(0, 0); } this.fresh = true;
   }
 
   resize(w, h) {
@@ -73,7 +104,7 @@ export class Stage {
   // one change at a time: asked again meanwhile, the last wish counts. Nothing is drawn until the new one stands
   async setQuality(q) { if (!QUALITY[q] || !this.turning && q === this.quality) return; this.wish = q; return this.turning ||= (async () => { try { while (this.wish !== this.quality) await this.change(this.wish); } finally { this.turning = null; } })(); }
   async change(q) { this.busy = true; try { await this.rebuild(q); } finally { this.busy = false; } }
-  async rebuild(q) { this.quality = q; this.g.programs.filter(P => Object.values(this.p).includes(P)).forEach(P => this.gl.deleteProgram(P.p)); this.g.programs = this.g.programs.filter(P => !Object.values(this.p).includes(P)); const { gl, g } = this; if (this.sun.size !== QUALITY[q].sun) { gl.deleteProgram(this.sun.pSunny.p); g.programs = g.programs.filter(P => P !== this.sun.pSunny); g.drop(this.sun.fb, this.sun.tex, this.sun.sky, this.sun.sunny); this.sun = null; } this.programs(); const { w, h } = this; this.w = 0; this.resize(w, h); await g.ready(); if (this.world) await this.setWorld(this.world); }
+  async rebuild(q) { this.quality = q; const old = [this.p, ...Object.values(this.both)].flatMap(o => Object.values(o)); this.g.programs = this.g.programs.filter(P => !old.includes(P)); for (const P of new Set(old)) this.gl.deleteProgram(P.p); const { g } = this; if (this.sun.size !== QUALITY[q].sun) { this.sun.drop(); this.sun = null; } this.programs(); const { w, h } = this; this.w = 0; this.resize(w, h); await g.ready(); if (this.river) await this.setRiver(this.world); else if (this.world) await this.setWorld(this.world); }
   lens(o) { Object.assign(this.fx, o); }
   snap() { this.fresh = true; }      // after a jump cut: forget the last frames, meter at once
 
@@ -93,12 +124,13 @@ export class Stage {
     const j = n % 16 + 1; this.jit[0] = halton(j, 2) - .5; this.jit[1] = halton(j, 3) - .5; M[8] = -2 * this.jit[0] / this.rw; M[9] = -2 * this.jit[1] / this.rh; this.vp.multiplyMatrices(this.proj, C.matrixWorldInverse); this.inv.copy(this.vp).invert(); if (this.fresh) { this.prev.copy(this.vpn); this.eye0[0] = eye[0]; this.eye0[1] = eye[1]; this.eye0[2] = eye[2]; }
     F.set(this.vp.elements, 0); F.set(this.vpn.elements, 16); F.set(this.prev.elements, 32); F.set(this.inv.elements, 48); let i = 64; const put = (a, b, c, d) => { F[i++] = a; F[i++] = b; F[i++] = c; F[i++] = d; };
     put(eye[0], eye[1], eye[2], t % 3600); put(this.eye0[0], this.eye0[1], this.eye0[2], n % 64); put(SUN[0], SUN[1], SUN[2], 1 / S.size); put(L.sun[0], L.sun[1], L.sun[2], L.sunMist); put(L.sky[0], L.sky[1], L.sky[2], L.leak);
+    if (this.river) S.plan(eye, -e[8], -e[10], this.O, this.fresh ? 0 : dt);
     const m = S.map || [1, 1, 0, 0], my = S.mapY || [0, 1, 0, 0], vo = S.volO || [0, 0, 0], vs = S.volS || [1, 1, 1]; put(m[0], m[1], m[2], m[3]); put(my[0], my[1], my[2], my[3]); this.reach = Math.min(QUALITY[this.quality].far + Math.max(0, eye[1] - 24) * 3, 175); put(vo[0], vo[1], vo[2], this.reach); put(vs[0], vs[1], vs[2], this.flashes.n);
-    put(this.rw, this.rh, 1 / this.rw, 1 / this.rh); put(this.uvx, this.uvy, this.world ? this.world.waterY : -1e3, dt); put(HALF, eye[0] < 0 ? -1 : 1, eye[2] < 0 ? -1 : 1, 85); put(L.fog, 1 / L.fogH, this.world ? this.world.waterY : 0, L.fogAll); put(tx, ty, L.wind, QUALITY[this.quality].detail);
+    put(this.rw, this.rh, 1 / this.rw, 1 / this.rh); put(this.uvx, this.uvy, this.world ? this.world.waterY : -1e3, dt); put(this.river ? 0 : HALF, eye[0] < 0 ? -1 : 1, eye[2] < 0 ? -1 : 1, 85); put(L.fog, 1 / L.fogH, this.world ? this.world.waterY : 0, L.fogAll); put(tx, ty, L.wind, QUALITY[this.quality].detail);
     put(L.mistAll, L.mistSky, L.mistSun, L.shade); put(...o); put(e[0] * tx, e[1] * tx, e[2] * tx, 0); put(e[4] * ty, e[5] * ty, e[6] * ty, 0); put(-e[8], -e[9], -e[10], 0);
     const sh = this.assets?.SH; for (let q = 0; q < 9; q++) sh ? put(sh[q][0], sh[q][1], sh[q][2], 0) : put(q ? 0 : 1, q ? 0 : 1, q ? 0 : 1, 0);
     let b = 0; for (const c of this.scene.children) { const r = c.userData.shadow; if (r && c.visible && b < 4) { const p = c.matrixWorld.elements; put(c.position.x, c.position.y, c.position.z, r); b++; } } for (; b < 4; b++) put(0, 0, 0, 0);
-    const fl = this.flashes.data; for (let q = 0; q < fl.length; q++) F[i++] = fl[q]; const k0 = this.shock; put(k0[0], k0[1], k0[2], k0[3]);
+    const fl = this.flashes.data; for (let q = 0; q < fl.length; q++) F[i++] = fl[q]; const k0 = this.shock; put(k0[0], k0[1], k0[2], k0[3]); const a = S.sunIn, c = S.volIn; if (a) { put(a[0], a[1], a[2], a[3]); put(c[0], c[1], c[2], c[3]); } else { put(0, 0, 0, 0); put(0, 0, 0, 0); }
     const mv = this.mover, mn = mv.now.elements, mw = mv.was.elements; if (this.fresh || Math.abs(mn[12] - mw[12]) + Math.abs(mn[13] - mw[13]) + Math.abs(mn[14] - mw[14]) > 4) mv.was.copy(mv.now); mv.by.multiplyMatrices(mv.was, mv.t.copy(mv.now).invert()); mv.was.copy(mv.now);
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.uFrame.id); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F);
   }
@@ -106,7 +138,7 @@ export class Stage {
   render(dt = 0, t = 0) {
     const t0 = performance.now(), { g, gl, t: T, f: B, p, clock, sun: S, assets: A, fx, look: L } = this; if (!this.world || this.busy) return; clock.poll(); if (clock.ms) this.stats.gpuMs = +clock.ms.toFixed(2); this.govern(); const fresh = this.fresh, q = QUALITY[this.quality]; this.writeFrame(dt, t); const w = this.rw, h = this.rh, n = this.n;
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.colorMask(true, true, true, true); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.CULL_FACE); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    if (!clock.each) clock.start('frame');
+    if (!clock.each) clock.start('frame'); if (this.river) this.tend();
     g.bind(B.gbuf, w, h); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.forest.draw(this.eye, this.vpn.elements, this.reach, clock);
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
     clock.mark('ao'); g.bind(B.lin, w / 2, h / 2); g.use(p.lin); g.tex('tDepth', T.depth); g.full(); g.bind(B.ao, w / 2, h / 2); g.use(p.ao); g.tex('tLin', T.lin); g.tex('tNrm', T.nrm); g.full(); g.bind(B.ao2, w / 2, h / 2); g.use(p.aoBlur); g.tex('tLin', T.lin); g.tex('tAO', T.ao); g.full();
@@ -119,7 +151,7 @@ export class Stage {
     clock.mark('taa'); g.bind(B.hist[c], w, h); g.use(p.taa); this.moveBy(); g.tex('tCol', T.hdr); g.tex('tDepth', T.depth); g.tex('tOld', T.hist[1 - c]); g.f4('uJit', this.jit[0], this.jit[1], fresh ? 1 : 0, 0); g.full();
     clock.mark('motion blur'); const shut = fresh || dt <= 0 ? 0 : .5 * fx.blur * Math.min(1.5, 1 / 60 / dt); if (shut) { g.bind(B.smear, w / 2, h / 2); g.use(p.smear); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tLin', T.lin); g.f4('uShut', shut, 0, 0, 0); g.full(); }
     g.bind(B.blur, w, h); g.use(p.blur); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tDepth', T.depth); g.tex('tSmear', T.smear); g.f4('uShut', shut, 0, 0, 0); g.full();
-    if (this.fence.on || this.sparks.nBits || this.sparks.nPuffs) { clock.mark('fight'); this.fence.draw(this, T, B); this.sparks.draw(this, T, B, air); }
+    const fence = this.fence.on && !this.river; if (fence || this.sparks.nBits || this.sparks.nPuffs) { clock.mark('fight'); if (fence) this.fence.draw(this, T, B); this.sparks.draw(this, T, B, air); }
     clock.mark('glow'); g.use(p.down); let src = T.blur; T.glow.forEach((x, i) => { g.bind(B.glow[i], x.w, x.h); g.tex('tCol', src); g.f4('uStep', 1 / src.w, 1 / src.h, i ? 0 : 1, 0); g.full(); src = x; });
     g.use(p.up); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ZERO); src = T.glow[5]; for (let i = 4; i >= 0; i--) { const x = T.glowUp[i]; g.bind(B.glowUp[i], x.w, x.h); gl.disable(gl.BLEND); g.tex('tCol', T.glow[i]); g.f4('uStep', 0, 0, .45, 0); g.full(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); g.tex('tCol', src); g.f4('uStep', 1 / src.w, 1 / src.h, .75, 0); g.full(); src = x; } gl.disable(gl.BLEND);
     g.bind(B.ev[c], 1, 1); g.use(p.meter); g.tex('tCol', T.glow[3]); g.tex('tOld', T.ev[1 - c]); g.f4('uAdapt', fresh ? 1 : 1 - Math.exp(-dt * 1.1), L.key, L.evLo, L.evHi); g.full();

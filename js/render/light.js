@@ -8,8 +8,11 @@ export class SunMap {
     // the same texture read two ways: compared (soft shadow edges for free) and plain (how far up is the thing in the way)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
     this.plain = gl.createSampler(); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.samplerParameteri(this.plain, k, v);
-    this.pSunny = g.program('sunny', FULL_VS, FRAME + TOOLS + /* glsl */`in vec2 vUV; uniform sampler2DShadow tSun; uniform float uZ; uniform vec4 uCells; out vec4 o;
+    this.pSunny = this.sunnyProgram();
+  }
+  sunnyProgram() { return this.g.program('sunny', FULL_VS, FRAME + TOOLS + /* glsl */`in vec2 vUV; uniform sampler2DShadow tSun; uniform float uZ; uniform vec4 uCells; out vec4 o;
       void main() { float s = 0.; for (int i = 0; i < 40; i++) { vec3 r = fract(vec3(.8191725, .6710436, .5497005) * float(i + 1) + ign(gl_FragCoord.xy + uZ * 57.)) - .5; vec3 p = uVolO.xyz + (vec3(vUV, uZ) + r * 1.2 / uCells.xyz) / uVolS.xyz; vec3 q = vec3((p.xz - uMapY.zw * p.y) * uMap.xy + uMap.zw, 1. - (p.y - uMapY.x) * uMapY.y); s += q.z <= 0. ? 1. : texture(tSun, q); } o = vec4(s / 40.); }`); }
+  drop() { const { g } = this; g.gl.deleteProgram(this.pSunny.p); g.programs = g.programs.filter(P => P !== this.pSunny); g.gl.deleteSampler(this.plain); g.drop(this.fb, this.tex, this.sky, this.sunny); }
   fit(half, y0, y1) { const { kx, kz } = this, lo = [Math.min(-kx * y0, -kx * y1) - half, Math.min(-kz * y0, -kz * y1) - half], hi = [Math.max(-kx * y0, -kx * y1) + half, Math.max(-kz * y0, -kz * y1) + half], sx = 1 / (hi[0] - lo[0]), sz = 1 / (hi[1] - lo[1]); this.map = [sx, sz, -lo[0] * sx, -lo[1] * sz]; this.mapY = [y0, 1 / (y1 - y0), kx, kz]; }
   // sky: the openness volume from the jungle, copied to the card; sunny: the same box, how much sun each part of the air gets
   volumes(S) {
@@ -38,7 +41,7 @@ vec3 surface(ivec2 px, vec3 p, vec2 uv, float jit) {
   float ao = a.a * textureLod(tAO, uv * uUV.xy, 0.).r; return lit(p, octD(m.xy), v / d, a.rgb * a.rgb, ao, m.z, m.a, 0., jit, taps);
 }
 vec3 ripple(vec2 x, float t) {
-  vec2 a = texture(tNoise, x * .21 + vec2(.03, .05) * t).rg + texture(tNoise, x * .47 - vec2(.06, .02) * t).gb * .6 + texture(tNoise, x * 1.3 + vec2(.05, -.09) * t).ba * .3 + texture(tNoise, x * 4.1 + vec2(-.13, .11) * t).rb * .14 - 1.02; return normalize(vec3(a.x, 7., a.y));
+  vec2 a = texture(tNoise, x * per(.21) + vec2(.03, .05) * t).rg + texture(tNoise, x * per(.47) - vec2(.06, .02) * t).gb * .6 + texture(tNoise, x * per(1.3) + vec2(.05, -.09) * t).ba * .3 + texture(tNoise, x * per(4.1) + vec2(-.13, .11) * t).rb * .14 - 1.02; return normalize(vec3(a.x, 7., a.y));
 }
 vec3 water(vec3 w, vec3 p, vec2 uv, float jit) {
   vec3 v = normalize(uCam.xyz - w), n = ripple(w.xz, uCam.w); float deep = w.y - p.y, dist = distance(w, uCam.xyz); n = normalize(mix(vec3(0., 1., 0.), n, 1. / (1. + dist * .04)));
@@ -49,7 +52,7 @@ vec3 water(vec3 w, vec3 p, vec2 uv, float jit) {
   float t = .3 + jit * .4, hit = 0.; vec3 seen = vec3(0.);
   for (int i = 0; i < 18; i++) { vec3 s = w + r * t; vec4 h = uVPn * vec4(s, 1.); if (h.w < .1) break; vec2 u = h.xy / h.w * .5 + .5; if (u.x < 0. || u.y < 0. || u.x > 1. || u.y > 1.) break; vec3 g = worldAt(u, textureLod(tDepth, u * uUV.xy, 0.).r); float dg = distance(g, uCam.xyz), ds = distance(s, uCam.xyz); if (ds > dg && ds - dg < .5 + t * .35 && g.y > w.y) { vec4 b = uPrevVP * vec4(g, 1.); vec2 ub = b.xy / b.w * .5 + .5; seen = textureLod(tPrev, clamp(ub, .002, .998) * uOld.xy, 0.).rgb; vec2 e = smoothstep(vec2(0.), vec2(.08), u) * smoothstep(vec2(0.), vec2(.08), 1. - u); hit = e.x * e.y; break; } t *= 1.27; t += .1; }
   ref = mix(ref, min(seen, vec3(30.)), hit);
-  float F = .02 + .98 * pow(1. - max(dot(n, v), 0.), 5.); float edge = smoothstep(0., .16, deep + (texture(tNoise, w.xz * .9).r - .55) * .16);      // no straight shoreline where the ground's triangles dip under
+  float F = .02 + .98 * pow(1. - max(dot(n, v), 0.), 5.); float edge = smoothstep(0., .16, deep + (texture(tNoise, w.xz * per(.9)).r - .55) * .16);      // no straight shoreline where the ground's triangles dip under
   c = mix(c, ref, F * edge); vec3 h = normalize(uSun.xyz + v); float nh = max(dot(n, h), 0.); c += uSunE.rgb * sunAt(q + vec3(0., .05, 0.), vec3(0., 1., 0.), jit, 4) * min(ggx(nh, .014), 300.) * .02 * (F * 5. + .06) * edge; return c;
 }
 void main() {

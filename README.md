@@ -1,8 +1,8 @@
 # Canopy
 
-Fly a five-inch FPV quad through a jungle, through the gaps that limbs, roots and vines leave, and fight a rival quad among the trees. It runs in Chrome on this laptop; nothing is uploaded anywhere.
+Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines leave, fight a rival quad among the trees, or cruise up a river that has no end. It runs in Chrome on this laptop; nothing is uploaded anywhere.
 
-One patch of jungle so far, with two ways to play it: a dogfight against one rival, or free flight. More levels, UFOs and a long-range mode are planned (Claude's notes for this folder).
+Three ways to play: a dogfight against one rival, free flight in the same patch of jungle, and Cruise. A long-range journey and a gap run along the river come next (`LONG-RANGE.md`).
 
 ## Play
 
@@ -22,12 +22,12 @@ It opens full screen on the NVIDIA card, on whichever screen has the higher refr
 | Camera: on the quad, or behind it | V | left face button | V |
 | Flight mode: Easy, Angle, Manual | M | Select | M |
 | Start again (free flight; in a fight it is in the menu) | R | top face button | C1 on the DJI controller, or R |
-| Hide the display | H | | H |
+| Hide the display (in Cruise: call it back, then hide it) | H | | H |
 | Fire the guns | Space | right trigger | by themselves |
 | Send a missile | E | left trigger | C1 on the DJI controller, or by itself |
 | Auto-lock on and off | L | L on the keyboard | L on the keyboard |
 
-On the title, up and down choose between dogfight and free flight, left and right the rival. A radio's raised throttle starts it.
+On the title, up and down choose between the dogfight, free flight and Cruise, left and right the rival. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
 
 Propellers, camera tilt, stick mode and sound are in the pause menu. A radio must show its throttle at the bottom once before it may fly.
 
@@ -45,9 +45,19 @@ In the pause menu: the rival, what damage does (parts break, or a plain health b
 
 With auto-lock on, your guns turn a few degrees after the rival and missiles home in on it. With it off, both go straight where the camera looks. The rival always locks on.
 
+## Cruise
+
+A jungle river that grows ahead of you as you fly and never ends. No clock, no score, no battery to watch. "Cruise the river" is on the title and in the pause menu.
+
+- **You fly a seven-inch:** heavier and calmer than the five-inch, about 60 km/h in Easy, well over 100 flat out in Angle or Manual.
+- **Follow the stream** for the easy way, with a gap every 45 to 60 metres. A harder line with tighter gaps runs higher up on one side. Past about 40 metres from the middle the air pushes you back.
+- **The display fades** after six seconds. H or a pause brings it back.
+- **A crash** puts you back at the last safe spot.
+- **It remembers how far you came** and goes on from there. "Start again" in the pause menu goes back to the beginning, and forgets it.
+
 ## The edge
 
-The area is a circle of 90 metres. From 25 metres off, the display shows the distance and an arrow back; closer in there is a knocking sound, and a grid of light stands where the edge is. Past it you have 12 metres before the video is gone and you are put back. The ceiling works the same way.
+This is about the dogfight and free flight. The area is a circle of 90 metres. From 25 metres off, the display shows the distance and an arrow back; closer in there is a knocking sound, and a grid of light stands where the edge is. Past it you have 12 metres before the video is gone and you are put back. The ceiling works the same way.
 
 ## The gaps
 
@@ -77,6 +87,16 @@ Whole fights between robot pilots, about five minutes:
 
 ```bash
 node tools/test-fight.mjs
+```
+
+The river as it grows, and a robot flying up it (add `--long` for ten kilometres; about 15 minutes):
+
+```bash
+node tools/test-river.mjs
+```
+
+```bash
+node tools/test-cruise.mjs
 ```
 
 `node tools/shoot.mjs` takes pictures and timings in a hidden Chrome on the NVIDIA card; `--window x,y` opens a real window instead, which is the only true test of how smooth it is.

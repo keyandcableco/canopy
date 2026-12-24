@@ -1,9 +1,9 @@
 // Canopy — js/grow/vines.js: the lianas that belong to no window: hanging straight down, slung from limb to limb, winding up trunks, climbing from the ground to the crowns. They leave the routes free.
 import { rng, lerp, unit, TAU } from './num.js';
 
-export function growVines(seed, { land, skin, grove, keep, trees, reach }, density = 1) {
-  const r = rng(seed, 'vines'), h = land.height, near = t => Math.hypot(t.x, t.z) < reach, A = grove.anchors.filter(a => a[1] - h(a[0], a[2]) > 5), hang = [], n3 = land.nz.n3; if (!A.length) return hang;
-  const grid = new Map(), key = (x, z) => (Math.floor(x / 6) + 40) * 100 + Math.floor(z / 6) + 40; for (const a of A) { const k = key(a[0], a[2]); (grid.get(k) || grid.set(k, []).get(k)).push(a); }
+export function growVines(seed, { land, skin, grove, keep, trees, name = 'vines' }, density = 1) {
+  const r = rng(seed, name), h = land.height, A = grove.anchors.filter(a => a[1] - h(a[0], a[2]) > 5), hang = [], n3 = land.nz.n3; if (!A.length) return hang;
+  const grid = new Map(), key = (x, z) => Math.floor(x / 6) * 1e6 + Math.floor(z / 6); for (const a of A) { const k = key(a[0], a[2]); (grid.get(k) || grid.set(k, []).get(k)).push(a); }
   const vine = (M, o) => { const q = M[0][3]; for (let i = 1; i < M.length; i++) for (const t of [0.25, 0.5, 0.75]) if (keep.d(lerp(M[i - 1][0], M[i][0], t), lerp(M[i - 1][1], M[i][1], t), lerp(M[i - 1][2], M[i][2], t)) < q + 0.12) return null; return skin.tube(M, { sides: q > 0.036 ? 6 : q > 0.023 ? 5 : q > 0.016 ? 4 : 3, surf: 2, knob: q > 0.025 ? 0.12 : 0, twist: 0.8, solid: q > 0.0125 ? 'hard' : null, swayMid: 1, what: 'vines', step: () => q > 0.03 ? 0.65 : q > 0.016 ? 0.95 : 1.2, ...o }); };
   // straight down, a little wavy; stops short of a route, or ends in the air with a crook, or reaches the ground
   const hangs = Math.round(300 * density); for (let i = 0; i < hangs; i++) {
@@ -18,7 +18,7 @@ export function growVines(seed, { land, skin, grove, keep, trees, reach }, densi
     if (!ok) continue; vine(M, { sway1: 0.35 }); done++; if (r() < 0.6) { const m = M[Math.floor(n * r.in(0.25, 0.75))]; hang.push([m[0], m[1], m[2], 0.7]); }
   }
   // winding up a trunk, then off to a limb or hanging free
-  const T = trees.filter(t => near(t) && !t.fork && (t.kind === 'giant' || (t.kind === 'mid' && t.R > 0.12))); for (let i = 0, n = Math.round(95 * density); i < n; i++) {
+  const T = trees.filter(t => t.near && !t.fork && (t.kind === 'giant' || (t.kind === 'mid' && t.R > 0.12))); for (let i = 0, n = Math.round(95 * density); i < n; i++) {
     const t = r.pick(T); if (t.fig && r() < 0.7) continue; const q = r.in(0.012, 0.05), y0 = t.fig ? t.fig.H : (t.kind === 'giant' ? Math.max(0, ...t.finList.map(f => f.H)) * r.in(0.6, 1.05) : 0), y1 = Math.min(t.top - 1, y0 + r.in(5, 17)), M = [], turn = r.sign() * TAU / r.in(5, 22); let a = r() * TAU, ok = true;
     for (let y = y0; y <= y1; y += 0.5) { a += turn * 0.5 * (0.6 + 0.8 * Math.sin(y * 0.6 + i)); const c = t.axis(y), R = t.surf(y, a) + q * 0.5, x = c[0] + Math.cos(a) * R, z = c[1] + Math.sin(a) * R; if (keep.d(x, t.y0 + y, z) < q + 0.1) { ok = false; break; } M.push([x, t.y0 + y, z, q * lerp(1.1, 0.7, (y - y0) / (y1 - y0))]); }
     if (M.length < 6 || (!ok && M.length < 10)) continue; const s = M[0]; if (y0 > 0.5 && !t.fig) { const c = t.axis(0), d = unit(s[0] - c[0], 0, s[2] - c[1]), L = t.R * 1.6 + y0 * 0.28, x = c[0] + d[0] * L, z = c[1] + d[2] * L; if (keep.d((x + s[0]) / 2, (h(x, z) + s[1]) / 2, (z + s[2]) / 2) < 0.4 || keep.d(x, h(x, z) + 0.4, z) < 0.4) continue; M.unshift([x, h(x, z) - 0.2, z, q * 1.3], [lerp(x, s[0], 0.35) + d[0] * 0.2, lerp(h(x, z), s[1], 0.4), lerp(z, s[2], 0.35) + d[2] * 0.2, q * 1.2]); }

@@ -124,20 +124,20 @@ begin; count { n }; go; round { b }; strike { p, d } (a round on wood); knock { 
 **Budget** for everything a fight adds, on this laptop: 1.2 ms of GPU, 1.5 ms of JavaScript a frame, no garbage in the steady state, no hitch at the first shot or burst (make and draw everything once while loading).
 
 ## The river (long range), step 2: Cruise
-Plan: `LONG-RANGE.md`. Studies and prototypes: `lab/long-range/` (`studies.md` has the measurements). This step: one endless river you can fly as **Cruise**. No masts, battery, link, storm or characters yet, but nothing here may stand in their way.
+Plan: `LONG-RANGE.md`. Studies and prototypes: `lab/long-range/` (`studies.md` has the measurements). Built 2026-12-24: one endless river you can fly as **Cruise**. No masts, battery, link, storm or characters yet, but nothing here may stand in their way.
 The round jungle and the dogfight stay exactly as they are: same picture, same hash from `tools/test-grow.mjs`, same results from `tools/test-fly.mjs` and `tools/test-fight.mjs`.
 
 **Places are numbers in true metres everywhere in JavaScript**, however far out (y up, you fly towards -z along `x = mid(z)`; piece k holds z from -(k+1)*60 to -k*60). Only the card gets small numbers: positions relative to a piece, and a render origin that moves in steps of 256 m.
 
-**Files, and whose they are while this is built**
+**Files**
 | Part | Files |
 |---|---|
-| grow | js/grow/* (from lab/long-range/grow/js/grow), new js/grow/river.js (page), js/grow/river-worker.js, js/fly/patches.js (its solids), tools/test-river.mjs |
-| draw | js/render/*, new js/render/pack.js, view.html |
-| fly | js/fly/* but patches.js, js/game.js, js/hud.js, js/sound.js, js/craft.js, js/const.js, js/fight/* (only if a bound moved), index.html, style.css, tools/test-fly.mjs, new tools/test-cruise.mjs |
+| grow | js/grow/country.js (the plan: course, ways, gaps, trees; all tuning numbers at its top), piece.js (grows and packs one piece), river.js (the page's side), river-worker.js, hash.js; js/fly/patches.js (its solids). Trees, windows, vines, skin, plants, light and land are shared with the round jungle |
+| draw | js/render/rolling.js (pieces in fixed slots on the card), sunroll.js (sun map, openness and sunny volume as wrapping windows), pack.js (plants, packed in the worker). Light and mist shaders are compiled for one world at a time (`ROUND` or `RIVER`, js/render/glsl.js) |
+| fly | js/fly/bounds.js (where you may fly), craft-spec.js `CRUISER`, `upriver()` in flight.js, `Riverline` and `Cruiser` (the robot) in course.js, `travel()` in js/game.js (from one world to the other) |
 
 **The river on the page**, `import { River } from './grow/river.js'`; it can be used wherever a jungle `J` can:
-- `const R = new River({ seed, meshes, surfaces, worker })`; `await R.begin(k = 0, onProgress)`: resolves when the first pieces stand. `worker: false` grows in this thread (Node, tests). `R.end()` stops the worker.
+- `const R = new River({ seed, meshes, surfaces, worker })`; `await R.begin(k = 0, onProgress)`: resolves when pieces k-1 to k+4 stand (about 7 s); the others come one by one with a rest between, as several in a row cost frames. `worker: false` grows in this thread (Node, tests). `R.end()` stops the worker.
 - `R.follow(p, v)` once a frame, `p` true place, `v` speed: asks for pieces ahead of where you are going and drops those far behind. At most one piece is taken in a frame; it makes no garbage when nothing arrives. Keeps 4 ahead (the way you fly) and 3 behind.
 - `R.on = { add(piece), drop(k) }`. `R.pieces`: a Map from k to the piece. `R.ready(z)`: is the piece there.
 - As a jungle: `spawn { p, yaw }`, `height(x, z)` (true everywhere, also where no piece stands), `waterY` 0, `top` (the ceiling), `solids` (below), `windows` (those of the standing pieces, true places, each with a lasting `id`; the array is refilled in place and `R.changed` counts up), `ways` (`R.way(s)`: points of strand s, 0 easy and 1 harder, of the standing pieces in flying order, true places).
@@ -155,13 +155,20 @@ The round jungle and the dogfight stay exactly as they are: same picture, same h
 **The flight**
 - The bounds move out of js/fly/flight.js into an object the mode supplies: `flight.bounds = { left(p), high, signal(p), spotOk(p), push(p, v, out) }`; js/fly/bounds.js has `round(J)` (today's rules, to the last digit) and `river(R)`: past 38 m from the middle line air pushes you back gently, stronger to 50 m; the ceiling is `R.top`, soft in the same way; no signal loss in Cruise.
 - `new Flight(R, { spec: CRUISER.spec, ... })`: the 7-inch, a second entry in js/fly/craft-spec.js with the numbers of the craft study. The pack never empties in Cruise.
-- Cruise: from the title and the pause menu, "Cruise the river". The display fades out after a few seconds and comes back while you pause or touch H. A crash hangs you at the last safe spot, as now. Gaps give the small note, no score. The furthest kilometre is kept with `store.js` as `river` { seed, k }, and Cruise goes on from there; "Start again" goes back to the beginning.
+- Cruise: from the title and the pause menu, "Cruise the river". The display fades out after a few seconds and comes back while you pause or touch H. A crash hangs you at the last safe spot, as now. Gaps give the small note, no score. The furthest kilometre is kept with `store.js` as `river` { seed: k }, and Cruise goes on from there; "Start again" goes back to the beginning. A piece that fails to grow is tried once more with a fresh worker; if it fails again (`R.bad`) the river ends there and you are put back.
+
+**Limits.** Room for one piece on the card (rolling.js): 320,000 corners, 1,400,000 indices, 16,384 plants, 1,009 ground points across, 4,096 bark and 4,096 plant cells; today's largest has about 191,000, 816,000, 9,300 and 669. One that is too big warns and loses what does not fit.
+`R.height()` where no piece stands is right but slow (20 to 40 ms the first time in a piece): ask `R.ready(z)` first in anything that runs every frame.
+A tree may know its neighbours only while it grows (`t.nb`, cleared in piece.js `wood()`): kept, they chain the whole river together in memory.
+A character for a stretch of land (a gorge, a hall) goes in as `mood(z, usual)` to `Country` and `Grower`; a function cannot be posted to the worker, so river.js and river-worker.js will have to agree on it by name.
 
 **Budget** on this laptop: 60 frames a second at 25 m/s, no frame over 33 ms, main thread under 4 ms, the worker under half a core, card memory under 2.5 GB and flat over 20 km.
 
 ## Pictures and timing
 A fight, in pictures: `index.html?q=high` with `--do "GAME.start('fight'),GAME.robot(6,true),GAME.run(8)" /abs/a.png` (a robot flies you round the easy way and shoots when it can; `GAME.run(s)` flies on s seconds and draws).
 `node tools/test-grow.mjs [--seed n]` (the jungle: triangles, gaps, clear routes, light on the ground) and `node tools/test-fly.mjs` (physics, a robot round the loop, crashes, water, ten minutes of random sticks). Seeds 1 and 11 each fail one check of the first; 7 is the game's.
+`node tools/test-river.mjs [--long] [--far 10]` (the river as it grows: joints, gaps, sight, solids, memory; under a minute, 4 minutes, 6 minutes) and `node --expose-gc tools/test-cruise.mjs [--long]` (a robot up it, 2 or 10 km at two speeds).
+The river in the picture: `view.html?q=high&river=1&seed=7&k=0` with `--do "RIVER.still(1060, yaw, pitch, side, up)"` (metres up the river) or `--eval "RIVER.fly({ v: 25, secs: 60, from: 60 })"` (how smooth). The whole game up the river, kilometre by kilometre: `tools/fly-river.js`, whose first lines say how to run it.
 Add `--window x,y` to the next one for a real full-screen window at that place on the desktop: the only true test of smoothness. It takes over Greg's screen, so look first whether the desktop is idle.
 `node tools/shoot.mjs 'view.html?q=high' --do "WINDOW(0)" /abs/a.png --do "TOUR(0.3)" /abs/b.png --eval "BENCH()"`: a hidden Chrome on the NVIDIA card, own web server, one run at a time (it waits its turn). Look at the pictures with the Read tool and judge them as
 a film-maker would, against "The look we want".

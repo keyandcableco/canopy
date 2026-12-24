@@ -36,8 +36,8 @@ export class Tree {
 }
 
 // The air the routes need, as a field on a 1 m grid: d(x, y, z) = metres to the nearest edge of it (negative inside).
-class Keep {
-  constructor() { this.o = [-98, -3, -98]; this.n = [197, 40, 197]; this.v = new Float32Array(197 * 40 * 197).fill(5); }
+export class Keep {
+  constructor(o = [-98, -3, -98], n = [197, 40, 197]) { this.o = o; this.n = n; this.v = new Float32Array(n[0] * n[1] * n[2]).fill(5); }
   add(x, y, z, r) {
     const [ox, oy, oz] = this.o, [nx, ny, nz] = this.n, R = r + 4.6, i0 = Math.max(0, Math.ceil(x - R - ox)), i1 = Math.min(nx - 1, Math.floor(x + R - ox)), j0 = Math.max(0, Math.ceil(y - R - oy)), j1 = Math.min(ny - 1, Math.floor(y + R - oy)), k0 = Math.max(0, Math.ceil(z - R - oz)), k1 = Math.min(nz - 1, Math.floor(z + R - oz));
     for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) { const dz = k + oz - z, dy = j + oy - y, e = dz * dz + dy * dy; let p = (k * ny + j) * nx + i0; for (let i = i0; i <= i1; i++, p++) { const dx = i + ox - x, d2 = e + dx * dx; if (d2 < R * R) { const d = Math.sqrt(d2) - r; if (d < this.v[p]) this.v[p] = d; } } }
@@ -63,7 +63,7 @@ export function makePlan(seed, land) {
     at.forEach((a, i) => {
       const b = at[(i + at.length - 1) % at.length], c = at[(i + 1) % at.length], t1 = unit(a.x - b.x, 0, a.z - b.z), t2 = unit(c.x - a.x, 0, c.z - a.z), k = r.bell() * 0.16; let n = a.o.n ? [a.o.n[0], 0, a.o.n[1]] : unit(t1[0] + t2[0] + k * t1[2], 0, t1[2] + t2[2] - k * t1[0]);
       const [lo, hi] = SIZE[R.level], w = a.o.w || r.in(lo, hi) * r.in(1, 1.18), h = a.o.h || r.in(lo, hi) * (a.make === 'fork' ? 1.25 : r.in(1, 1.15));
-      const W = { x: a.x, z: a.z, up: a.up, n, u: unit(-n[2], 0, n[0]), v: [0, 1, 0], a: w / 2, b: h / 2, make: a.make, level: R.level, side: a.o.side || r.sign(), route: ri, kind: { arch: 'root', fig: 'root', limb: 'limb', fork: 'fork', vine: 'vine', lean: 'log', span: 'log' }[a.make] };
+      const u = unit(-n[2], 0, n[0]), W = { x: a.x, z: a.z, up: a.up, n, u, n0: n, u0: u /* before the window is tilted */, v: [0, 1, 0], a: w / 2, b: h / 2, make: a.make, level: R.level, side: a.o.side || r.sign(), route: ri, kind: { arch: 'root', fig: 'root', limb: 'limb', fork: 'fork', vine: 'vine', lean: 'log', span: 'log' }[a.make] };
       if (a.make === 'fig') { const F = { x: a.x, z: a.z, R: R.level === 1 ? 2.55 : 1.95, H: r.in(11, 13), n, wins: [] }; for (const s of [-1, 1]) { const V = { ...W, x: a.x + n[0] * F.R * s, z: a.z + n[2] * F.R * s, fig: F, end: s }; F.wins.push(V); list.push(V); } figs.push(F); } else list.push(W);
     });
     wins.push(...list); return { ...R, list };
@@ -145,12 +145,12 @@ export function makePlan(seed, land) {
   return { routes, wins, trees, figs, keep, start: { x: S.x, z: S.z, yaw: S.yaw, fwd, right, fromStart }, road };
 }
 
-// Buttress roots: thin curving fins. Their directions, lengths and heights, kept out of the routes' way.
-function fins(r, t, road, wins) {
+// Buttress roots: thin curving fins. Their directions, lengths and heights, kept out of the routes' way. road(x, z): metres to the nearest route, from above
+export function fins(r, t, road, wins) {
   if (t.fig) return []; const n = t.fins || r.int(5, 8), out = [], big = t.R * r.in(2.3, 3.4) + r.in(0.4, 1.3); const gaps = Array.from({ length: n }, () => r.in(0.7, 1.3)), all = gaps.reduce((p, q) => p + q, 0); let sum = r() * all;
   for (let i = 0; i < n; i++) {
     sum += gaps[i]; const a = sum / all * TAU % TAU; let L = t.R * 1.35 + big * (i % 3 === 0 ? r.in(0.8, 1.1) : r.in(0.3, 0.75)); const c = Math.cos(a), s = Math.sin(a);
-    for (; L > t.R * 1.5; L -= 0.4) { let ok = true; for (let d = t.R * 1.2; d <= L + 0.3 && ok; d += 0.5) { const x = t.x + c * d, z = t.z + s * d; for (const W of wins) if (W.up < 6 && Math.abs((x - W.x) * W.n[0] + (z - W.z) * W.n[2]) < 6.5 && Math.abs((x - W.x) * W.u[0] + (z - W.z) * W.u[2]) < W.a + 0.3) { ok = false; break; } if (ok && road(x, z) < 1.7) ok = false; } if (ok) break; }
+    for (; L > t.R * 1.5; L -= 0.4) { let ok = true; for (let d = t.R * 1.2; d <= L + 0.3 && ok; d += 0.5) { const x = t.x + c * d, z = t.z + s * d; for (const W of wins) if (W.up < 6 && Math.abs((x - W.x) * W.n0[0] + (z - W.z) * W.n0[2]) < 6.5 && Math.abs((x - W.x) * W.u0[0] + (z - W.z) * W.u0[2]) < W.a + 0.3) { ok = false; break; } if (ok && road(x, z) < 1.7) ok = false; } if (ok) break; }
     out.push({ a, L: Math.min(L, 6.4), H: Math.min(7.5, L * r.in(0.9, 1.5) * (t.low || 1) + t.R * 0.5), t: r.in(0.05, 0.095) + t.R * 0.03, bow: r.bell() * 0.9, w: r() * TAU, g: r.in(1.6, 2.5) });
   }
   return out.sort((p, q) => p.a - q.a);

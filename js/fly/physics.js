@@ -14,7 +14,8 @@
 //               moves with its own wind, which is what sets the top speed
 //   descent     sinking into its own wash loses lift and shakes (vortex ring state, "propwash")
 //   ground      extra lift within about one prop diameter of the floor
-//   edgewise    the drag of air dragged sideways through props and ducts (rotor drag), acting above the middle: ducts pitch up
+//   edgewise    the drag of air dragged sideways through props and ducts (rotor drag), acting above the middle: ducts pitch up;
+//               with prop.side also the push a prop gains from that air (translational lift)
 //   body        flat-plate drag per axis, spin drag, motor reaction torque (yaw), gyroscopic torque of the props
 //   contact     impulses with bounce and friction at balls round the craft; an open prop that touches loses its spin
 import { Solids, qrot, qirot } from './collide.js';
@@ -36,6 +37,7 @@ export function derive(s) {
   d.imax = s.motor.imax || Infinity;
   d.hoverT = s.mass * 9.81 / 4;
   d.hoverW = Math.sqrt(d.hoverT / d.kT);
+  d.vh = Math.sqrt(d.hoverT / (2 * RHO * d.A));               // m/s: how fast a hovering prop sends the air down
   d.vnom = s.batt.cells * 4.0;
   d.g = 9.81;
   d.volts = w => d.Ke * w + d.R * (d.kQ * w * w / d.Ke + d.I0);          // steady volts for a spin
@@ -83,12 +85,12 @@ export class Quad {
   fwd(o) { const q = this.q; o[0] = -2 * (q[0] * q[2] + q[3] * q[1]); o[1] = -2 * (q[1] * q[2] - q[3] * q[0]); o[2] = -(1 - 2 * (q[0] * q[0] + q[1] * q[1])); return o; }
   heading() { const f = this.fwd(HF); if (Math.abs(f[1]) > 0.97) { const u = this.up(HU), s = f[1] > 0 ? -1 : 1; return Math.atan2(-u[0] * s, -u[2] * s); } return Math.atan2(-f[0], -f[2]); }
 
-  voc() {                                                     // open-circuit volts: a LiPo's knee at both ends, by charge left
-    const s = this.soc, T = OCV; let i = 1; while (i < T.length - 1 && T[i][0] < s) i++; const a = T[i - 1], b = T[i];
+  voc() {                                                     // open-circuit volts: a LiPo's knee at both ends (or the pack's own curve, batt.ocv), by charge left
+    const s = this.soc, T = this.spec.batt.ocv || OCV; let i = 1; while (i < T.length - 1 && T[i][0] < s) i++; const a = T[i - 1], b = T[i];
     return (a[1] + (b[1] - a[1]) * clamp((s - a[0]) / (b[0] - a[0]), 0, 1)) * this.spec.batt.cells * this.cells;
   }
 
-  chargeAt(v) { const T = OCV; let i = 1; while (i < T.length - 1 && T[i][1] < v) i++; const a = T[i - 1], b = T[i]; return clamp(a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]), 0, 1); }      // the charge at which a cell rests at v volts
+  chargeAt(v) { const T = this.spec.batt.ocv || OCV; let i = 1; while (i < T.length - 1 && T[i][1] < v) i++; const a = T[i - 1], b = T[i]; return clamp(a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]), 0, 1); }      // the charge at which a cell rests at v volts
 
   // one step (dt about 1/1000 s). u: four duties 0..1 (from js/pilot.js)
   step(dt, u) {
@@ -130,6 +132,7 @@ export class Quad {
       this._n[i] += (this.rnd() - this._n[i]) * dt * 90;      // shaking, mostly below about 15 Hz
       const shake = this._n[i] * 5.5;
       T *= 1 - ring * 0.2 + ring * shake * (s.shake === undefined ? 0.14 : s.shake); washSum += ring;
+      if (s.prop.side) T *= 1 + s.prop.side * (1 - 1 / Math.sqrt(1 + (0.6 * side / d.vh) ** 2));      // it works on more air when that comes from the side
       // near the floor (Cheeseman-Bennett, capped), fading when tilted
       const h = Math.max(this.agl, D * 0.3); if (h < D * 3 && upY > 0.3) { const k = D / (8 * Math.max(h, D / 4)); T *= Math.min(1.35, 1 / (1 - Math.min(0.5, k * k * 1.7))); }
       if (this.wear[i] < 1) T *= this.wear[i] * (1 + shake * (1 - this.wear[i]) * 0.6);      // a chipped blade: less push, and it shakes

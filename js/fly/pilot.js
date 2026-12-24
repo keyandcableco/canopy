@@ -1,4 +1,4 @@
-// Canopy — js/fly/pilot.js (from Sky Sticks, unchanged): the flight controller. Sticks in, four motor duties out, 1000 times a second. Pure maths, runs in Node.
+// Canopy — js/fly/pilot.js (from Sky Sticks; added here: fc.easyLead): the flight controller. Sticks in, four motor duties out, 1000 times a second. Pure maths, runs in Node.
 // Built the way Betaflight is (~/sky-sticks/docs/research/betaflight-maths.md): sticks -> rates -> PID on the gyro -> quad X mixer with airmode.
 // The gains are worked out from each craft's own motors, arms and weight (tune()), so one tuning suits a 25 g whoop and a 5 inch.
 //
@@ -81,7 +81,8 @@ export class Pilot {
       const want = (stick, e, vel, isAuto, idx) => {
         let vd = 0;
         if (isAuto) vd = clamp(e * 1.3, -vmax * 0.6, vmax * 0.6); else vd = stick * vmax;
-        const err = vd - vel, a = 2.6 * err + this.vi[idx]; if (Math.abs(a) < aMax) this.vi[idx] = clamp(this.vi[idx] + err * dt * 0.9, -2.5, 2.5); else this.vi[idx] *= 1 - dt;
+        const err = vd - vel; let a = 2.6 * err + this.vi[idx]; if (fc.easyLead) a += fc.easyLead * vel;      // leaning into the drag of the speed it has
+        if (Math.abs(a) < aMax) this.vi[idx] = clamp(this.vi[idx] + err * dt * 0.9, -2.5, 2.5); else this.vi[idx] *= 1 - dt;
         return clamp(a, -aMax, aMax) / G;
       };
       if (easy || autoXY) {

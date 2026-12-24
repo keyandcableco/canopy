@@ -14,7 +14,7 @@ import { growVines } from './vines.js';
 import { Garden, STAND_IN } from './plants.js';
 import { cutShafts, SunMap, skyGrid } from './light.js';
 
-const REACH = PLAY + 8;           // nothing you can bump into is needed beyond this
+const REACH = PLAY + 8, near = (x, z) => Math.hypot(x, z) <= REACH;           // nothing you can bump into is needed beyond this
 const BARKS = ['bark_brown_02', 'japanese_camphor_bark', 'bark_willow_02'];
 
 export function growJungle({ seed = SEED, meshes = null, density = 1, surfaces = null, debug = false } = {}) {
@@ -22,14 +22,14 @@ export function growJungle({ seed = SEED, meshes = null, density = 1, surfaces =
   if (!meshes || !Object.keys(meshes).length) meshes = STAND_IN;
   const land = new Land(seed), plan = makePlan(seed, land); lap('plan');
   const solids = new Solids(); solids.ground = land.height; solids.groundMat = 'earth'; const sizes = BARKS.map(n => surfaces?.[n]?.size || 1);
-  const skin = Object.assign(new Skin(land, solids, land.nz, sizes, REACH), { keep: plan.keep }), grove = new Grove(seed, land, skin, plan.keep, plan.trees, REACH); grove.grow(); lap('trees');
+  const skin = Object.assign(new Skin(land, solids, land.nz, sizes, near), { keep: plan.keep }), grove = new Grove(seed, land, skin, plan.keep, plan.trees, REACH); grove.grow(); lap('trees');
   const glaze = new Glazier(seed, land, skin, grove, plan.keep); glaze.grow(plan.wins); lap('windows');
-  const hang = growVines(seed, { land, skin, grove, keep: plan.keep, trees: plan.trees, reach: REACH }, density); lap('vines');
+  const hang = growVines(seed, { land, skin, grove, keep: plan.keep, trees: plan.trees }, density); lap('vines');
 
   // light: open the canopy where the sun should come down, then see what it reaches
-  const shafts = sunSpots(seed, plan, land, solids), { keep: leaves, cut } = cutShafts(grove.leaves, shafts), sun = new SunMap(leaves, skin.wood, seed); lap('sun');
+  const shafts = sunSpots(seed, plan, land, solids), { keep: leaves, cut } = cutShafts(grove.leaves, shafts), sun = new SunMap(-165, -165, 660, 660).add(leaves, skin.wood, rng(seed, 'sunmap')); lap('sun');
   land.cover(plan.trees.filter(t => t.kind !== 'pole').map(t => [t.x, t.z, t.R]));
-  const garden = new Garden(seed, meshes, plan, land, solids, REACH); garden.canopy(leaves); garden.epiphytes(skin.perch, hang, density); garden.start(); garden.undergrowth(density, sun, plan.trees, glaze.logs); lap('plants');
+  const garden = new Garden(seed, meshes, plan, land, solids, near); garden.canopy(leaves); garden.epiphytes(skin.perch, hang, () => [1500 * density, 520 * density]); garden.start(); garden.undergrowth(density, sun, plan.trees, glaze.logs); lap('plants');
   let lo = 1e9, hi = -1e9; for (const y of land.h) { if (y < lo) lo = y; if (y > hi) hi = y; } let top = 0; for (const l of leaves) if (l.y > top) top = l.y; const sky = skyGrid(leaves, skin.wood, garden.shade, lo, top + 2); lap('sky');
 
   // the windows as they really came out

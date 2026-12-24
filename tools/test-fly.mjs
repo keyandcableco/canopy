@@ -1,10 +1,10 @@
 // node tools/test-fly.mjs [physics | game]: flies the quad without a screen.
-//   physics   the craft with two, three and four blades against what a quad of this size does (the checks of Sky Sticks' tools/test-physics.mjs)
+//   physics   the craft with two, three and four blades against what a quad of this size does (the checks of Sky Sticks' tools/test-physics.mjs), and the seven-inch of the river
 //   game      js/fly/flight.js in the real jungle (js/grow; the grey stand-in with --plain): a robot threads the windows, crashes, leaves the area, falls in the water,
 //             the chase camera stays out of the trunks, and ten minutes of random sticks leave no bad number
 // Exit code 1 if anything fails.
 import fs from 'node:fs';
-import { CRAFT } from '../js/fly/craft-spec.js';
+import { CRAFT, CRUISER } from '../js/fly/craft-spec.js';
 import { fitted } from '../js/fly/props.js';
 import { Quad, derive } from '../js/fly/physics.js';
 import { Pilot, MODES } from '../js/fly/pilot.js';
@@ -45,6 +45,20 @@ function physics(blades) {
   { const { q, go } = rig(spec, 'easy', 0.3, true); go(3, { thr: 0 }); let a = 180, b = 0; go(1, { thr: 0 }, () => { const l = tilt(q); a = Math.min(a, l); b = Math.max(b, l); }); const y0 = q.p[1]; ok('sits still on the floor: rocks', b - a, 0, 0.3, 'deg'); go(2, { thr: 1 }); ok('lifts off', q.p[1] - y0, 0.8, 9, 'm'); ok('  straight up', Math.hypot(q.p[0], q.p[2]), 0, 0.4, 'm'); }
 }
 
+// the seven-inch, against the figures of the craft study (lab/long-range/studies.md), with half the pack used up (full, it does 123 km/h)
+function cruiser() {
+  const spec = CRUISER.spec, t = CRUISER.check, d = derive(spec), rpm = w => Math.round(w * 60 / 2 / Math.PI), fc = spec.fc, HALF = 0.5;
+  const at = (mode, y = 200) => { const r = rig(spec, mode, y), { q } = r; q.endless = false; q.soc = HALF; q.vb = q.voc(); const go = (sec, st, each) => r.go(sec, st, x => { q.soc = HALF; if (each) each(x); }); return { ...r, go }; }, mean = (r, sec, st) => { let a = 0, v = 0, n = 0; r.go(sec, st, () => { a += r.q.amps; v += Math.hypot(r.q.v[0], r.q.v[2]); n++; }); return [a / n, v / n]; };
+  console.log(`\nthe seven-inch: ${(spec.mass * 1000).toFixed(0)} g, hover ${(d.hoverU * 100).toFixed(0)}% at ${rpm(d.hoverW)} rpm, full ${rpm(d.fullW)} rpm, ${(d.fullT * 1000 / 9.81).toFixed(0)} g a motor, reach ${at('easy').q.R.toFixed(3)} m`);
+  ok('thrust to weight', d.twr, ...t.twr); { const r = at('easy'); r.go(4); ok('hovering draws', mean(r, 4)[0], ...t.amps, 'A'); }
+  { const r = at('easy'); r.f.speed = 60 / 3.6 * 1.003; r.f.tilt = 60; r.go(14, { pitch: 1 }); const [a, v] = mean(r, 4, { pitch: 1 }); ok('60 km/h takes, a kilometre', a / 3.6 / v * 1000, ...t.use, 'mAh'); ok('  at', v * 3.6, 58, 62, 'km/h'); }
+  { let best = 0; for (let a = 48; a <= 78; a += 3) { const { q, f, go } = at('level'); f.tilt = a; go(9, { pitch: 1, thr: 1 }); const v = Math.hypot(q.v[0], q.v[2]); if (q.v[1] > -0.6 && v > best) best = v; } ok('top level speed', best * 3.6, ...t.top, 'km/h'); }
+  { const r = at('easy'); r.go(2); let lean = 0, up = 0; r.go(12, { pitch: 1 }, () => { lean = Math.max(lean, tilt(r.q)); up = Math.max(up, Math.abs(r.q.p[1] - 200)); }); const v = Math.hypot(r.q.v[0], r.q.v[2]); ok('easy: holds', v, ...t.easy, 'm/s'); ok('easy: leans no further than', lean, 20, fc.easyTilt + 4, 'deg'); let ts = 0, stop = -1, back = 0; const z = r.q.p[2]; r.go(6, {}, () => { ts += DT; if (stop < 0 && Math.hypot(r.q.v[0], r.q.v[2]) < 0.15) stop = ts; back = Math.max(back, r.q.v[2]); }); ok('easy: time to stop', stop, 0.5, 4, 's'); ok('  in', z - r.q.p[2], 5, 25, 'm'); ok('easy: rolls back at', back, 0, 0.6, 'm/s'); ok('easy: height kept', Math.max(up, Math.abs(r.q.p[1] - 200)), 0, 0.35, 'm'); }
+  { const r = at('level'); r.go(1, { thr: 0.35 }); let mx = 0; r.go(1.5, { roll: 1, thr: 0.35 }, () => { mx = Math.max(mx, tilt(r.q)); }); ok('angle: full-stick tilt / limit', tilt(r.q) / fc.tilt, 0.85, 1.08, 'x'); ok('angle: overshoot', mx - fc.tilt, -9, 7, 'deg'); r.go(1.2, { thr: 0.35 }); ok('angle: back to flat', tilt(r.q), 0, 4, 'deg'); }
+  { const { q, go } = at('acro'); go(0.6); let mx = 0; const R = fc.rates.roll.max; go(1.2, { roll: 1 }, () => { mx = Math.max(mx, -q.w[2] * D); }); ok('manual: top roll rate / asked', mx / R, 0.93, 1.2, 'x'); go(0.6); ok('manual: stops turning', Math.hypot(...q.w) * D, 0, 14, 'deg/s'); }
+  for (const m of ['easy', 'level', 'acro']) { const { q, go } = rig(spec, m, 3, true); let s = 7; const r = () => (s = s * 16807 % 2147483647) / 1073741823.5 - 1; let st = { ...S0 }, n = 0, mx = 0; go(12, () => { if (n++ % 250 === 0) st = { roll: r(), pitch: r(), yaw: r(), thr: (r() + 1) / 2 }; return st; }, () => { mx = Math.max(mx, Math.hypot(...q.w)); }); yes(`wild sticks in ${m}`, q.p[1] >= -0.05 && mx < 60, `turns at most ${mx.toFixed(0)} rad/s`); }
+}
+
 // ---------------------------------------------------------------- the flight in the jungle
 async function jungle() {
   const root = new URL('..', import.meta.url).pathname; if (args.includes('--plain') || !fs.existsSync(root + 'js/grow/index.js')) { console.log('\nin the grey stand-in forest'); return (await import('../js/fly/stand-in.js')).growJungle({ seed: SEED }); }
@@ -80,6 +94,6 @@ async function game() {
     const ms = performance.now() - t0; yes('10 minutes of random sticks: no bad numbers', !bad && !f.healed, `${bad} bad frames, ${f.healed || 0} healed; crashes ${JSON.stringify(n)}, ${win} windows by luck`); ok('  frames under the ground', far, 0, 0); ok('  the sums take, a frame', ms / 36000, 0, 1.5, 'ms'); }
 }
 
-if (!only || only === 'physics') for (const n of [3, 2, 4]) physics(n);
+if (!only || only === 'physics') { for (const n of [3, 2, 4]) physics(n); cruiser(); }
 if (!only || only === 'game') await game();
 console.log(fails ? `\n${fails} FAILED` : '\nall ok'); process.exitCode = fails ? 1 : 0;

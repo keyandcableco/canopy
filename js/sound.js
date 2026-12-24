@@ -68,7 +68,7 @@ export class Sound {
     // what a fight does to all this (js/fight/noises.js sets it before each frame; as it stands here it changes nothing). pace: time runs slower, so all sinks in pitch. duck: jungle and wind step back,
     // 0..1, or come forward (below 0). hold: the motors step back, 0..1. give: everything but `top` gives way, 0..1 (after the limiter, which would fill the gap again). worn: what each propeller has lost, 0..1
     this.pace = 1; this.duck = this.hold = this.give = 0; this.worn = [0, 0, 0, 0]; this.wornAs = [0, 0, 0, 0];
-    this.vol = 0.7; this.ready = false; this.nextCall = 2; this.nextDrip = 1; this.t = 0; this.quiet = 1; this.lastTick = 0;
+    this.vol = 0.7; this.ready = false; this.deep = this.loud = 1; this.wet = { x: 0, z: 0, d: 1e9, n: 0 }; this.nextCall = 2; this.nextDrip = 1; this.t = 0; this.quiet = 1; this.lastTick = 0;
   }
   buf(b) { const a = this.c.createBuffer(1, b.length, this.c.sampleRate); a.copyToChannel(b, 0); return a; }
   run(b, to, rate = 1) { const s = this.c.createBufferSource(); s.buffer = b; s.loop = true; s.playbackRate.value = rate; s.connect(to); s.start(0, R() * b.duration); return s; }
@@ -77,7 +77,7 @@ export class Sound {
 
   // jungle: for where the water is. blades: for the motors
   async begin(jungle, blades = 3) {
-    const c = this.c, sr = c.sampleRate, G = this.G, F = this.F, rest = () => new Promise(r => setTimeout(r)); this.J = jungle;
+    const c = this.c, sr = c.sampleRate, G = this.G, F = this.F, rest = () => new Promise(r => setTimeout(r));
     // ---- the craft ----
     const tone = this.tone = F('lowpass', 2200, 0.5, this.own), chop = this.chop = G(0, this.own); this.osc = []; this.amp = []; this.setBlades(blades);
     const wide = [c.createStereoPanner(), c.createStereoPanner()]; wide[0].pan.value = 0.3; wide[1].pan.value = -0.3; for (const w of wide) w.connect(tone); this.wide = wide;
@@ -94,12 +94,16 @@ export class Sound {
     const place = (b, vol, far, bearing, up, rate) => { const p = this.spot(G(1, this.world), 9), g = G(vol, p); this.run(b, g, rate); return { p, far, bearing, up }; }, A = this.buf(MADE.cicada(sr)); await rest(); const B = this.buf(MADE.cicada(sr, 7100, 58, 17)); await rest(); const C = this.buf(MADE.crickets(sr)); await rest();
     this.round = [place(A, 0.30, 16, 0.6, 9, 1), place(A, 0.24, 22, 3.4, 12, 0.93), place(B, 0.16, 19, 2.1, 14, 1), place(B, 0.13, 24, 5.0, 10, 0.95), place(C, 0.42, 10, 4.2, -1, 1), place(C, 0.34, 13, 1.5, -1, 0.91)];
     const air = G(0.3, this.world), one = this.buf(MADE.air(sr)); for (const [p, r] of [[-0.7, 1], [0.7, 0.94]]) { const s = c.createStereoPanner(); s.pan.value = p; s.connect(air); this.run(one, s, r); } await rest();
-    this.water = this.spot(this.world, 3.2); this.waterG = G(0, this.water); const st = this.buf(MADE.stream(sr)); this.run(st, this.waterG); this._waterMap(); await rest();
+    this.water = this.spot(this.world, 3.2); this.waterG = G(0, this.water); const st = this.buf(MADE.stream(sr)); this.run(st, this.waterG); this.enter(jungle); await rest();
     this.calls = Object.entries(CALLS).map(([id, [secs, often, up, draw]]) => { const v = []; for (let i = 0; i < 2; i++) { const b = new Float32Array(Math.floor(secs * sr)); draw(b, sr); v.push(this.buf(b)); } return { id, often, up, v }; }); this.often = this.calls.reduce((a, b) => a + b.often, 0); this.ready = true;
   }
   // something at a place in the jungle. ref: metres at which it is as loud as it is
   spot(to, ref) { const p = this.c.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = 1; if (to) p.connect(to); return p; }
   at(p, x, y, z) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; }
+  // into another world, in another craft: where its water is, and how much deeper and softer its motors are than the five-inch's (js/fly/craft-spec.js)
+  enter(J, craft = null) { this.J = J; this.deep = craft ? craft.deep : 1; this.loud = craft ? craft.loud : 1; this.wet.d = 1e9; if (!J.mid && this.mapOf !== J) { this.mapOf = J; this._waterMap(); } }
+  // the river goes on for ever, so there is no map of it: a few places round you are looked at in every frame, near ones more often, and the nearest wet one is kept until a nearer one is found. Only where the river stands: elsewhere its height takes long to work out
+  _look(p) { const J = this.J, w = this.wet, dry = J.waterY - 0.03; w.d = J.ready(w.z) && J.height(w.x, w.z) < dry ? Math.hypot(w.x - p[0], w.z - p[2]) : 1e9; for (let i = 0; i < 3; i++) { const k = (w.n = (w.n + 1) % 90) / 90, r = 1 + 60 * k * Math.sqrt(k), a = w.n * 2.39996, x = p[0] + Math.cos(a) * r, z = p[2] + Math.sin(a) * r; if (r < w.d - 0.5 && J.ready(z) && J.side(x, z) < 50 && J.height(x, z) < dry) { w.x = x; w.z = z; w.d = r; } } }
   // for every 4 m of the ground: where the nearest water is
   _waterMap() { const J = this.J, S = 4, N = 60, wet = [], m = this.wmap = new Float32Array(N * N * 2).fill(1e6); this.wS = S; this.wN = N; for (let j = 0; j < N * 2; j++) for (let i = 0; i < N * 2; i++) { const x = (i + 0.5 - N) * S / 2, z = (j + 0.5 - N) * S / 2; if (J.height(x, z) < J.waterY - 0.03) wet.push(x, z); } for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i + 0.5 - N / 2) * S, z = (j + 0.5 - N / 2) * S; let b = 1e9; for (let k = 0; k < wet.length; k += 2) { const d = (wet[k] - x) ** 2 + (wet[k + 1] - z) ** 2; if (d < b) { b = d; m[(j * N + i) * 2] = wet[k]; m[(j * N + i) * 2 + 1] = wet[k + 1]; } } } }
 
@@ -117,8 +121,8 @@ export class Sound {
         go(this.osc[i].frequency, Math.max(5, w / TAU * pace * (x > 0 && x < 1 ? 1 + x * rr(-0.03, 0.03) : 1)), 0.012, 0.001); go(this.amp[i].gain, 0.115 * k ** 0.95 * (0.6 + 0.55 * q.u[i]) * (x >= 1 ? 0.4 : 1 + x * rr(-0.35, 0.3)), 0.02); if (x < 1) loose = Math.max(loose, x * k); else loose = Math.max(loose, 0.25 * k);      // a motor that lost its propeller only whines
       }
       go(this.loose.gain, loose > 0 ? 1.1 * loose ** 0.8 : 0, 0.03); if (loose > 0) go(this.clatter.playbackRate, (0.6 + 1.5 * mid) * pace, 0.05, 0.03);
-      const push = clamp(0.35 * mid + 0.75 * load, 0, 1), wash = clamp(q.wash * 1.4 + (q.leaf || 0) * 0.5, 0, 1); go(this.own.gain, on * (1 - this.hold) * (fpv ? 1 : 0.8 / (1 + dist * 0.35)), on ? 0.05 : 0.03); go(this.tone.frequency, ((fpv ? 1500 : 1900) + 6200 * push) * pace, 0.04, 0.02);
-      const h = 0.7 * mid ** 1.15 * (0.4 + 0.6 * load); go(this.chop.gain, h, 0.03); go(this.beat.gain, h * 0.35, 0.05); go(this.hiss.frequency, (1100 + 2600 * push) * pace, 0.05, 0.02); go(this.shake[0].gain, 5 + wash * 90, 0.04); go(this.shake[1].gain, 5 + wash * 75, 0.04); go(this.flut.gain, h * wash * 0.8, 0.04);
+      const push = clamp(0.35 * mid + 0.75 * load, 0, 1), wash = clamp(q.wash * 1.4 + (q.leaf || 0) * 0.5, 0, 1); go(this.own.gain, on * (1 - this.hold) * (fpv ? 1 : 0.8 / (1 + dist * 0.35)) * this.loud, on ? 0.05 : 0.03); go(this.tone.frequency, ((fpv ? 1500 : 1900) + 6200 * push) * pace * this.deep, 0.04, 0.02);
+      const h = 0.7 * mid ** 1.15 * (0.4 + 0.6 * load); go(this.chop.gain, h, 0.03); go(this.beat.gain, h * 0.35, 0.05); go(this.hiss.frequency, (1100 + 2600 * push) * pace * this.deep, 0.05, 0.02); go(this.shake[0].gain, 5 + wash * 90, 0.04); go(this.shake[1].gain, 5 + wash * 75, 0.04); go(this.flut.gain, h * wash * 0.8, 0.04);
       const ear = fpv ? 1 : 0.3, r = clamp(v / 26, 0, 1.3), wg = ear * 0.34 * r ** 1.5 * (1 - 0.5 * Math.max(0, duck)); go(this.windG.gain, wg, 0.08); go(this.gust.gain, wg * 0.45, 0.1); go(this.rush.frequency, (380 + 900 * r) * pace, 0.1, 0.02); go(this.buffet.gain, ear * 0.26 * r ** 2, 0.1);
       go(this.leaf.gain, clamp((q.leaf || 0) * (0.25 + v * 0.13), 0, 1.4) * ear ** 0.4, q.leaf ? 0.012 : 0.07);
     } else go(this.own.gain, 0, 0.05);
@@ -128,7 +132,7 @@ export class Sound {
     const bed = !f ? 0.8 : !still ? 0.4 : 0.5; go(this.world.gain, bed * (1 - (duck > 0 ? 0.5 : 0.9) * duck), duck ? 0.08 : 0.3); const l = this.c.listener, s = Math.sin(yaw), c = Math.cos(yaw);
     if (l.positionX) { l.positionX.value = p[0]; l.positionY.value = p[1]; l.positionZ.value = p[2]; l.forwardX.value = -s; l.forwardY.value = 0; l.forwardZ.value = -c; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; } else { l.setPosition(p[0], p[1], p[2]); l.setOrientation(-s, 0, -c, 0, 1, 0); }
     for (const e of this.round) this.at(e.p, p[0] + Math.sin(e.bearing) * e.far, p[1] + e.up, p[2] + Math.cos(e.bearing) * e.far);
-    const N = this.wN, i = clamp(Math.floor(p[0] / this.wS + N / 2), 0, N - 1), j = clamp(Math.floor(p[2] / this.wS + N / 2), 0, N - 1), wx = this.wmap[(j * N + i) * 2], wz = this.wmap[(j * N + i) * 2 + 1], wd = Math.hypot(wx - p[0], wz - p[2]); if (wd < 200) { const k = Math.min(1, wd / 2.5); this.at(this.water, p[0] + (wx - p[0]) * k, this.J.waterY, p[2] + (wz - p[2]) * k); } go(this.waterG.gain, wd < 200 ? 0.85 : 0, 0.3); this.nearWater = wd < 22;
+    let wx, wz; if (this.J.mid) { this._look(p); wx = this.wet.x; wz = this.wet.z; } else { const N = this.wN, i = clamp(Math.floor(p[0] / this.wS + N / 2), 0, N - 1), j = clamp(Math.floor(p[2] / this.wS + N / 2), 0, N - 1); wx = this.wmap[(j * N + i) * 2]; wz = this.wmap[(j * N + i) * 2 + 1]; } const wd = this.J.mid ? this.wet.d : Math.hypot(wx - p[0], wz - p[2]); if (wd < 200) { const k = Math.min(1, wd / 2.5); this.at(this.water, p[0] + (wx - p[0]) * k, this.J.waterY, p[2] + (wz - p[2]) * k); } go(this.waterG.gain, wd < 200 ? 0.85 : 0, 0.3); this.nearWater = wd < 22;
     if ((this.nextCall -= dt) < 0) { this.nextCall = rr(1.6, 6.5) * (f ? 1.5 : 1); this._call(p); } if ((this.nextDrip -= dt) < 0) { this.nextDrip = rr(0.25, 2.2); if (!f || q.agl > 0) this._drip(p); }
   }
   // a bird or a frog, somewhere round p

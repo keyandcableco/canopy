@@ -25,13 +25,13 @@ in vec2 vUV; uniform sampler2D tLin, tNoise; out vec4 o;
 float hg(float c, float g) { return (1. - g * g) / (4. * PI * pow(1. + g * g - 2. * g * c, 1.5)); }
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); float z = texelFetch(tLin, px * 2, 0).r; vec2 s = vUV * 2. - 1.; vec3 r = uRZ.xyz + uRX.xyz * s.x + uRY.xyz * s.y; float k = length(r), len = z * k, D = min(len, uEdge.w); vec3 d = r / k, eye = uCam.xyz;
-  float c = dot(d, uSun.xyz), ph = hg(c, .72) * .62 + hg(c, .2) * .42 + .012, j = ignT(gl_FragCoord.xy), T = 1., t0 = 0.; vec3 L = vec3(0.);
+  float c = dot(d, uSun.xyz), ph = hg(c, .72) * .62 + hg(c, .2) * .42 + .012, j = ignT(gl_FragCoord.xy), T = 1., t0 = 0., k1 = per(.021), k2 = per(.067); vec3 L = vec3(0.);
   // away from the sun mist takes the blue-green of the forest, towards it the warmth of the light
   vec3 cool = mix(mix(vec3(.60, .84, .66), vec3(.90, .93, .78), smoothstep(-.4, 1., c)), vec3(.98, 1., 1.02), smoothstep(uFog.z + 26., uFog.z + 44., eye.y + d.y * min(len, 60.)));
   for (int i = 0; i < STEPS; i++) {
     float f = (float(i) + 1.) / float(STEPS), t1 = D * pow(f, 1.55), dt = t1 - t0, t = t0 + dt * j; t0 = t1; vec3 p = eye + d * t, q = fold(p);
-    float n = texture(tNoise, vec2(q.x + q.y * .6 + uCam.w * .16, q.z - q.y * .4) * .021).r + texture(tNoise, vec2(q.x - q.y * .5, q.z + q.y * .7 + uCam.w * .22) * .067).g * .5; float den = airDensity(p.y) * mix(.45, 1.4, n * .72);
-    vec3 u = sunUV(q); float lit = u.z <= 0. ? 1. : texture(tSun, u), op = skyOpen(q), sn = textureLod(tSunny, volUV(q), 2.).r;
+    float n = texture(tNoise, vec2(q.x + q.y * .6 + uCam.w * .16, q.z - q.y * .4) * k1).r + texture(tNoise, vec2(q.x - q.y * .5, q.z + q.y * .7 + uCam.w * .22) * k2).g * .5; float den = airDensity(p.y) * mix(.45, 1.4, n * .72);
+    float lit = sunRay(q), op = skyOpen(q), sn = sunny(q, 2.);
     vec3 S = uSunE.rgb * uSunE.w * (lit * ph + sn * uAir.z) + uSkyE.rgb * cool * (mistLight(op) + .075 * smoothstep(20., 85., t)); float a = 1. - exp(-den * dt); L += T * a * S; T *= 1. - a;
   }
   if (len > D) { vec3 p = eye + d * min(D * 1.4, len); float a = 1. - exp(-airDepth(eye + d * D, eye + d * min(len, 300.))), op = max(skyOpen(fold(p)), smoothstep(.0, .5, d.y)); L += T * a * (uSkyE.rgb * cool * (mistLight(op) + .11) + uSunE.rgb * uSunE.w * ph * .22); T *= 1. - a; }
@@ -52,7 +52,7 @@ void main() {
 export const moteVS = FRAME + TOOLS + AIR + LIGHT + /* glsl */`
 out vec4 vC; float h1(float n) { return fract(sin(n * 78.233) * 43758.5453); }
 void main() {
-  float i = float(gl_VertexID), t = uCam.w, B = gl_VertexID % 3 == 0 ? 5. : 14., r = h1(i + 5.); vec3 p = vec3(h1(i + 1.), h1(i + 2.), h1(i + 3.)) * B; p += vec3(sin(t * .31 + r * 50.), sin(t * .23 + r * 90.) * .7 - t * .05, cos(t * .27 + r * 70.)) * (.25 + .5 * r) + vec3(.12, 0., .05) * t; p = uCam.xyz + mod(p - uCam.xyz, B) - B * .5;
+  float i = float(gl_VertexID), t = uCam.w, B = gl_VertexID % 3 == 0 ? (UPRIVER ? 5.12 : 5.) : UPRIVER ? 256. / 18. : 14., r = h1(i + 5.); vec3 p = vec3(h1(i + 1.), h1(i + 2.), h1(i + 3.)) * B; p += vec3(sin(t * .31 + r * 50.), sin(t * .23 + r * 90.) * .7 - t * .05, cos(t * .27 + r * 70.)) * (.25 + .5 * r) + vec3(.12, 0., .05) * t; p = uCam.xyz + mod(p - uCam.xyz, B) - B * .5;
   vec3 d = p - uCam.xyz; float l = length(d); gl_Position = uVP * vec4(p, 1.); float c = dot(d / l, uSun.xyz), size = mix(.0018, .0042, r * r) * uRes.y * .5 / (uMisc.y * l), px = max(size, 1.35); vec3 q = sunUV(fold(p)); float s = q.z <= 0. ? 1. : textureLod(tSun, q, 0.);
   float a = s * min(1., size * size / (px * px)) * smoothstep(B * .5, B * .3, l) * smoothstep(.15, .5, l); vC = vec4(uSunE.rgb * (.10 + 1.5 * pow(max(c * .5 + .5, 0.), 8.)), a); gl_PointSize = px * 1.6; if (a < .004) gl_Position = vec4(2., 2., 2., 1.);
 }`;

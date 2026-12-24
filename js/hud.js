@@ -2,8 +2,8 @@
 // into a sheet (they are strokes, below, so no font is needed), then copied cell by cell, and only where one changed: a frame where nothing changed costs nothing.
 // Here are the figures that stand still: battery, speed, height, mode, video signal, the clock, the score, and the calls in the middle. What moves with the world
 // (the rival, the way out, the radar, the edge) is js/fight/display.js, which writes with the same characters (Type).
-import { PLAY } from './const.js';
-import { EDGE, FLIGHTS } from './fly/flight.js';
+import { FLIGHTS } from './fly/flight.js';
+import { EDGE } from './fly/bounds.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 // the four colours, and what they mean: white says how things are; amber is you, your target and what you should do; cyan is the rival; red is danger to you, nothing else
 export const WHITE = 0, AMBER = 1, CYAN = 2, RED = 3, TONES = ['#ffffff', '#f0a35e', '#40e0ff', '#ff4530'], DARK = 'rgba(0,0,0,.72)';
@@ -30,17 +30,18 @@ export class Type {
 }
 
 // how far it is to the edge of the area, from where the quad is now (Flight.left stands still while it hangs or falls). high: the edge is the ceiling
-export function edgeOf(f, o) { const p = f.pose.p, r = PLAY - Math.hypot(p[0], p[2]), t = f.top - p[1]; o.left = Math.min(r, t); o.high = t < r; return o; }
+export function edgeOf(f, o) { const B = f.bounds; o.left = B.left(f.pose.p); o.high = B.high; return o; }
 
 const WARN = ['', 'THROTTLE UP PAST THE MIDDLE', 'THROTTLE ALL THE WAY DOWN', 'NO SIGNAL', '', 'u THROTTLE UP TO THE HOVER', 'd THROTTLE DOWN TO THE HOVER', 'LOCKING ON YOU', 'LOCKED ON YOU'], WARNT = [WHITE, AMBER, AMBER, RED, RED, AMBER, AMBER, RED, RED];
 const BARS = ['ix', 'jx', 'kx', 'ky', 'kz', 'kv'], NEEDS = [-EDGE + 3, 0, 9, 22, 42];      // metres to the edge that each bar needs: the first goes just before the video does
 const DASH = [-58, -42, -26, 14, 30, 46];      // where the six pieces of the horizon begin, in hundredths of its canvas
 const KEEP = ['say', 'sub', 'warn', 'call', 'tail'], E = { left: 99, high: false };
+const REST = 6, FADE = 1.2;      // on the river: seconds the figures stay after they were called, and how long they take to go (style.css: #osd.rest)
 
 export class Hud {
   // root: an element over the picture. js/fight/display.js finds this Hud there (root.hud)
   constructor(root) {
-    const c = () => root.appendChild(document.createElement('canvas')); this.root = root; root.hud = this; this.c = c(); this.g = this.c.getContext('2d'); this.h = c(); this.hg = this.h.getContext('2d'); this.h.className = 'horizon'; this.on = true; this.shown = false; this.note = 0; this.key = {}; this.f = {}; this.horizon = NaN; this.tick = 0; this.fight = null; this.lost = ''; this.resize();
+    const c = () => root.appendChild(document.createElement('canvas')); this.root = root; root.hud = this; this.c = c(); this.g = this.c.getContext('2d'); this.h = c(); this.hg = this.h.getContext('2d'); this.h.className = 'horizon'; this.on = true; this.shown = false; this.note = 0; this.key = {}; this.f = {}; this.horizon = NaN; this.tick = 0; this.fight = null; this.lost = ''; this.quiet = this.asleep = false; this.rest = 0; this.resize();
   }
   resize() {
     const k = Math.min(devicePixelRatio || 1, 1.5), W = this.W = Math.round(innerWidth * k), H = this.H = Math.round(innerHeight * k), z = Math.max(11, Math.round(H * 0.021)); if (this.k === k && this.c.width === W && this.c.height === H && this.mid) return; this.k = k; this.c.width = W; this.c.height = H;
@@ -66,7 +67,13 @@ export class Hud {
   // into a fight, or (null) out of it: the figures that belong only to free flight go
   duel(F) { this.hush(); this.fight = F; for (const id of ['win', 'run', 'time']) this.put(id, ''); for (const id in this.key) this.key[id] = NaN; this.score(null); }
   set visible(v) { if (v === this.shown) return; this.shown = v; this.root.style.visibility = v ? 'visible' : 'hidden'; }
-  toggle() { this.on = !this.on; if (this.on) this.horizon = NaN; else { for (const id in this.f) if (!KEEP.includes(id)) this.put(id, ''); this.score(null); this.hg.clearRect(0, 0, this.h.width, this.h.height); } for (const id in this.key) this.key[id] = NaN; return this.on; }
+  toggle() { this.on = !this.on; if (this.on) this.horizon = NaN; else { this._blank(); this.score(null); } for (const id in this.key) this.key[id] = NaN; if (this.quiet) this.wake(); return this.on; }
+  _blank() { for (const id in this.f) if (!KEEP.includes(id)) this.put(id, ''); this.hg.clearRect(0, 0, this.h.width, this.h.height); }
+  // up the river (on) the figures leave the picture to itself after a few seconds; notes and warnings still come. Back in the round jungle they stay
+  river(on) { this.hush(); this._blank(); for (const id in this.key) this.key[id] = NaN; this.quiet = on; this.wake(); }
+  wake() { if (this.asleep) { this.asleep = false; this.horizon = NaN; for (const id in this.key) if (id !== 'warn') this.key[id] = NaN; } this.rest = REST; this.tick = 0; this.root.classList.remove('rest'); }
+  get resting() { return this.quiet && this.rest <= 0; }
+  _rest(dt) { const was = this.rest; this.rest -= dt; if (this.rest > 0) return; if (was > 0) this.root.classList.add('rest'); if (this.rest <= -FADE || this.note > 0) { this.asleep = true; this._blank(); this.root.classList.remove('rest'); } }      // faded: they are wiped, and the sheet is there again for a note
 
   // the score, at the top: yours amber, its cyan, and beside each as many marks as it takes to win
   score(F) {
@@ -85,14 +92,15 @@ export class Hud {
     const foe = F && F.live && !F.me.out && !F.me.threat && f.state === 'fly' ? F.foe : null, warn = gate === 'wake' ? 1 : gate === 'low' ? 2 : f.state === 'lost' ? 3 : hold ? 4 + hold : foe && foe.locked ? 8 : foe && foe.lock > 0.25 ? 7 : 0; if (this.num('warn', warn)) this.put('warn', WARN[warn], WARNT[warn]);
     // put back after the video was lost: say why
     if (f.state === 'lost') this.lost = f.why; else if (this.lost) { if (this.lost === 'range') this.say('OUT OF RANGE', 'BACK INSIDE THE AREA', 2.4, RED); this.lost = ''; }
-    if (!this.on) return; const lost = f.state === 'lost', v = q.v, P = f.pose.p;
+    if (this.quiet && !this.asleep) this._rest(dt); if (!this.on || this.asleep) return; const lost = f.state === 'lost', v = q.v, P = f.pose.p;
     this.tick -= dt; if (this.tick <= 0) {                     // the numbers move ten times a second, as in real goggles
       this.tick = 0.1; const V = Math.round(q.vb * 10), s = Math.round(Math.hypot(v[0], v[1], v[2]) * 3.6), up = P[1] - Math.max(f.J.height(P[0], P[2]), f.J.waterY), a = Math.round(Math.max(0, up) * 10);
       if (this.num('volt', V)) this.put('volt', 'b ' + (V / 10).toFixed(1) + 'V'); if (this.num('speed', s)) this.put('speed', s + ' KM/H'); if (this.num('high', a)) this.put('high', 'h ' + (a / 10).toFixed(1) + 'M');
-      let n = 0; const left = lost ? -99 : edgeOf(f, E).left; for (const m of NEEDS) if (left > m) n++; if (this.num('sig', n)) this.put('sig', 'a' + BARS[n], n < 2 ? RED : n < 3 ? AMBER : WHITE);
+      const m = FLIGHTS.findIndex(x => x.id === f.flight), t = Math.floor(f.time); if (this.num('mode', m)) this.put('mode', FLIGHTS[m].osd); if (!F && this.num('time', t)) this.put('time', 't ' + (t < 600 ? '0' : '') + Math.floor(t / 60) + ':' + (t % 60 < 10 ? '0' : '') + t % 60);
+      if (this.quiet) { const k = Math.max(0, Math.floor(-P[2] / 100)); if (this.num('sig', k)) this.put('sig', (k / 10).toFixed(1) + ' KM'); }      // how far up the river: there is no signal to lose
+      else { let n = 0; const left = lost ? -99 : edgeOf(f, E).left; for (const m of NEEDS) if (left > m) n++; if (this.num('sig', n)) this.put('sig', 'a' + BARS[n], n < 2 ? RED : n < 3 ? AMBER : WHITE); }
       if (F) { if (this.num('score', F.me.score * 1e4 + F.foe.score * 100 + F.goal)) this.score(F); }
-      else { const t = Math.floor(f.time), n = f.windows.length; if (this.num('time', t)) this.put('time', 't ' + (t < 600 ? '0' : '') + Math.floor(t / 60) + ':' + (t % 60 < 10 ? '0' : '') + t % 60); if (this.num('win', f.found * 1000 + n)) this.put('win', 'w ' + f.found + '/' + n); if (this.num('run', f.streak)) this.put('run', f.streak > 1 ? 'r ' + f.streak : ''); }
-      const m = FLIGHTS.findIndex(x => x.id === f.flight); if (this.num('mode', m)) this.put('mode', FLIGHTS[m].osd);
+      else if (!this.quiet) { const n = f.windows.length; if (this.num('win', f.found * 1000 + n)) this.put('win', 'w ' + f.found + '/' + n); if (this.num('run', f.streak)) this.put('run', f.streak > 1 ? 'r ' + f.streak : ''); }
     }
     // the horizon: thin, broken in the middle, moving with the nose and turning with the craft
     const g = this.hg, W = this.h.width, H = this.h.height; if (!fpv || lost) { if (this.horizon !== -1) { this.horizon = -1; g.clearRect(0, 0, W, H); } return; }

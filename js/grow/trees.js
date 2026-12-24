@@ -4,7 +4,8 @@ import { rng, sat, smooth, lerp, hyp, unit, TAU } from './num.js';
 import { across } from './skin.js';
 
 export class Grove {
-  constructor(seed, land, skin, keep, trees, reach) { Object.assign(this, { r: rng(seed, 'trees'), land, skin, keep, trees, reach, leaves: [], anchors: [] }); }
+  // reach: trees nearer to the middle than this are grown in full (t.near), the others as scenery
+  constructor(seed, land, skin, keep, trees, reach) { Object.assign(this, { seed, r: rng(seed, 'trees'), land, skin, keep, trees, reach, leaves: [], anchors: [] }); }
 
   // a crooked line from a to b: leaves along d0, arrives along d1 (unit vectors or null), wanders by `wild` (parts of its length), keeps out of the routes' air. null when there is no room.
   line(a, b, d0, d1, r0, r1, o = {}) {
@@ -23,19 +24,20 @@ export class Grove {
   }
 
   grow() {
-    const big = this.trees.filter(t => t.kind === 'giant'), mids = this.trees.filter(t => t.kind === 'mid'); for (const t of big) t.top = t.H * 0.78; for (const t of mids) t.top = t.H * 0.88;
-    const near = (l, g) => { for (const t of l) t.nb = l.filter(q => q !== t && Math.hypot(q.x - t.x, q.z - t.z) < t.crown + q.crown + g); }; near(big, 1); near(mids, 0.5); for (const t of big) { t.cx = t.axis(t.top); t.pts = []; } this.share(big, 2.7, t => Math.hypot(t.x, t.z) < this.reach); this.share(big, 4.3, t => Math.hypot(t.x, t.z) >= this.reach);
-    for (const t of this.trees) if (t.kind === 'giant') this.giant(t); else if (t.kind === 'mid') this.middle(t); else this.pole(t);
+    for (const t of this.trees) t.near = Math.hypot(t.x, t.z) < this.reach; const big = this.trees.filter(t => t.kind === 'giant'), mids = this.trees.filter(t => t.kind === 'mid'); for (const t of big) t.top = t.H * 0.78; for (const t of mids) t.top = t.H * 0.88;
+    const near = (l, g) => { for (const t of l) t.nb = l.filter(q => q !== t && Math.hypot(q.x - t.x, q.z - t.z) < t.crown + q.crown + g); }; near(big, 1); near(mids, 0.5); for (const t of big) { t.cx = t.axis(t.top); t.pts = []; } this.share(big, 2.7, t => t.near); this.share(big, 4.3, t => !t.near);
+    for (const t of this.trees) this.tree(t);
   }
+  tree(t) { if (t.kind === 'giant') this.giant(t); else if (t.kind === 'mid') this.middle(t); else this.pole(t); }
   // points of the sky on an uneven grid, each given to the giant nearest to it for its size. Points halfway between two giants go to neither (the gap between crowns), and those far from all stay open: a clearing.
   share(big, step, mine) { const r = this.r; for (let i = -122; i < 122; i += step) for (let k = -122; k < 122; k += step) { const x = i + r.in(0.15, 0.85) * step, z = k + r.in(0.15, 0.85) * step; let a = null, da = 9, db = 9; for (const t of big) { const d = Math.hypot(x - t.cx[0], z - t.cx[1]) / t.crown; if (d < da) { db = da; da = d; a = t; } else if (d < db) db = d; } if (a && mine(a) && da < 1.7 && (db - da) * a.crown > 0.55 + 0.5 * r()) a.pts.push([x, z, da * a.crown]); } }
-  // is (x, z) in t's own part of the sky? The gap between two crowns runs along the line where both reach equally far.
-  own(t, x, z, gap) { const c = t.cx, d = Math.hypot(x - c[0], z - c[1]); for (const q of t.nb) { const e = q.cx || q.axis(q.top), D = Math.hypot(e[0] - c[0], e[1] - c[1]) || 1; if (((x - c[0]) * (e[0] - c[0]) + (z - c[1]) * (e[1] - c[1])) / D > D * t.crown / (t.crown + q.crown) - gap) return false; } return d; }
+  // is (x, z) in t's own part of the sky? The gap between two crowns runs along the line where both reach equally far. (cx0, crown0: on the river a crown as it was planned, because the neighbour may be grown later or somewhere else)
+  own(t, x, z, gap) { const c = t.cx, d = Math.hypot(x - c[0], z - c[1]); for (const q of t.nb) { const e = q.cx0 || q.cx || q.axis(q.top), D = Math.hypot(e[0] - c[0], e[1] - c[1]) || 1; if (((x - c[0]) * (e[0] - c[0]) + (z - c[1]) * (e[1] - c[1])) / D > D * t.crown / (t.crown + (q.crown0 || q.crown)) - gap) return false; } return d; }
   at(t, y) { const a = t.axis(y); return [a[0], t.y0 + y, a[1]]; }
   onTrunk(t, y) { return { c: this.at(t, y), t: [0, 1, 0], R: (dx, dz, yy) => t.surf(Math.max(0, (yy ?? t.y0 + y) - t.y0), Math.atan2(dz, dx)) }; }
 
   giant(t) {
-    const r = this.r, near = Math.hypot(t.x, t.z) < this.reach, surf = t.surfNo = t.fig ? 2 : (t.id % 3 === 0 ? 1 : 0); if (t.fig) this.fig(t);
+    const r = this.r, near = t.near, surf = t.surfNo = t.fig ? 2 : (t.id % 3 === 0 ? 1 : 0); if (t.fig) this.fig(t);
     this.skin.trunk(t, { surf, top: t.top, from: t.fig ? t.fig.H - 0.5 : 0, close: true }); this.surfaceRoots(t, surf, near);
     // the great limbs
     const nodes = [], n = r.int(5, 7), wide = Math.max(4, ...t.pts.map(p => p[2])), out = a => { let m = 0; const c = Math.cos(a), s = Math.sin(a); for (const p of t.pts) if (p[2] > m && (p[0] - t.cx[0]) * c + (p[1] - t.cx[1]) * s > 0.8 * p[2]) m = p[2]; return m || wide * 0.4; }; let az = r() * TAU; for (let y = t.hb; y < t.top; y += 1.2) { const p = this.at(t, y); nodes.push([...p, t.rad(y), 0, 1, 0, t]); }
@@ -71,7 +73,7 @@ export class Grove {
   sprays(nodes, n, size, surf, t) { const r = this.r; for (let i = 0; i < n && nodes.length; i++) { const q = i === 0 ? nodes[nodes.length - 1] : r.pick(nodes), a = r() * TAU, L = r.in(0.5, 1.5), d = unit(q[4] * 0.6 + Math.cos(a) * 0.7, 0.55 + q[5] * 0.4, q[6] * 0.6 + Math.sin(a) * 0.7), b = [q[0] + d[0] * L, q[1] + d[1] * L, q[2] + d[2] * L], s = r.in(...size); if (this.keep.d(b[0] + d[0] * s * 0.45, b[1] + d[1] * s * 0.45, b[2] + d[2] * s * 0.45) < s * 0.36 + 0.25) continue; const M = this.line([q[0], q[1], q[2]], b, null, null, Math.min(0.035, q[3] * 0.7), 0.012, { every: 0.6 }); if (!M) continue; this.skin.tube(M, { sides: 4, surf, knob: 0, step: () => 0.6, solid: q[3] > 0.02 && this.keep.d(b[0], b[1], b[2]) < 3 ? 'hard' : null, sway1: 0.3, what: 'twigs' }); this.leaf(b, d, s, t); } }
 
   middle(t) {
-    const r = this.r, near = Math.hypot(t.x, t.z) < this.reach, surf = t.surfNo = t.id % 4 === 0 ? 2 : t.id % 4 === 1 ? 0 : 1; t.cx = t.axis(t.top); const nodes = [], k = Math.round((near ? 0.46 : 0.32) * t.crown * t.crown) + 3;
+    const r = this.r, near = t.near, surf = t.surfNo = t.id % 4 === 0 ? 2 : t.id % 4 === 1 ? 0 : 1; t.cx = t.axis(t.top); const nodes = [], k = Math.round((near ? 0.46 : 0.32) * t.crown * t.crown) + 3;
     if (t.fork) return;                                // windows.js grows the forked ones from the fork up
     this.skin.trunk(t, { surf, top: t.top, sides: near ? (t.R > 0.2 ? 14 : 9) : 6, step: near ? 0.9 : 2.6, close: true });
     for (let y = t.hb; y < t.top; y += 0.8) { const p = this.at(t, y); nodes.push([...p, t.rad(y), 0, 1, 0, t]); }
@@ -79,7 +81,7 @@ export class Grove {
     this.crown(t, nodes, this.dome(t, k, q => t.y0 + t.H - (t.H - t.hb) * 0.75 * q * q), near ? [2.7, 4.3] : [3.8, 5.6], surf, near);
   }
   pole(t) {
-    const r = this.r, near = Math.hypot(t.x, t.z) < this.reach; t.top = t.H * 0.93; this.skin.trunk(t, { surf: t.id % 2 ? 1 : 2, top: t.top, sides: near ? 6 : 4, step: near ? 0.9 : 2, close: true, sway1: 0.12 });
+    const r = this.r, near = t.near; t.top = t.H * 0.93; this.skin.trunk(t, { surf: t.id % 2 ? 1 : 2, top: t.top, sides: near ? 6 : 4, step: near ? 0.9 : 2, close: true, sway1: 0.12 });
     const n = t.H < 4 ? 1 : r.int(2, near ? 4 : 2); let az = r() * TAU;
     for (let i = 0; i < n; i++) { az += 2.4; const y = i === 0 ? t.top : lerp(t.top, t.H * 0.5, i / n + r.in(-0.1, 0.1)), a = this.at(t, y), d = unit(Math.cos(az) * (i ? 1 : 0.3), i ? 0.75 : 1, Math.sin(az) * (i ? 1 : 0.3)), s = (i ? r.in(0.9, 1.6) : r.in(1.1, 1.9)) * (0.6 + t.H * 0.07) * (near ? 1 : 1.4); if (i) { const L = r.in(0.3, 0.8), b = [a[0] + d[0] * L, a[1] + d[1] * L, a[2] + d[2] * L]; if (this.keep.d(...b) < 0.4 || !this.leaf(b, d, s, t, { low: 1 })) continue; this.skin.tube([[...a, t.rad(y) * 0.5], [...b, 0.008]], { sides: 4, surf: 1, knob: 0, step: () => 0.5, sway1: 0.2, what: 'twigs' }); } else this.leaf(a, d, s, t, { low: 1 }); }
   }

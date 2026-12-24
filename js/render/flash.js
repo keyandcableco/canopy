@@ -24,7 +24,7 @@ void main() {
       vec4 a = texelFetch(tAlb, px, 0), m = texelFetch(tNrm, px, 0); vec3 n = octD(m.xy), alb = a.rgb * a.rgb; float ao = a.a * textureLod(tAO, vUV * uUV.xy, 0.).r;
       vec3 s = flashOn(p, n, -d, alb, m.z, m.a, 0., uL, uC); if (dot(s, vec3(1.)) > .002) s *= open_(p, n); s = s * mix(1., ao, .6) + alb * uC.rgb * flashFall(d2, uL.w, uC.w) * uK.y * ao;
       if (p.y < uUV.z && eye.y > uUV.z) {      // under water: dimmer and browner; and the light itself, mirrored in the stream
-        vec3 w = mix(eye, p, (eye.y - uUV.z) / (eye.y - p.y)); s *= exp(-distance(w, p) * vec3(1.5, 1.9, 3.2)); vec2 q = texture(tNoise, w.xz * .47 + uCam.w * .05).rg + texture(tNoise, w.xz * 1.6 - uCam.w * .07).gb * .5 - .75; vec3 n2 = normalize(vec3(q.x, 5., q.y)), k = normalize(uL.xyz - w), h = normalize(k - d);
+        vec3 w = mix(eye, p, (eye.y - uUV.z) / (eye.y - p.y)); s *= exp(-distance(w, p) * vec3(1.5, 1.9, 3.2)); vec2 q = texture(tNoise, w.xz * per(.47) + uCam.w * .05).rg + texture(tNoise, w.xz * per(1.6) - uCam.w * .07).gb * .5 - .75; vec3 n2 = normalize(vec3(q.x, 5., q.y)), k = normalize(uL.xyz - w), h = normalize(k - d);
         float F = .02 + .98 * pow(1. - max(dot(n2, -d), 0.), 5.); vec3 b = uL.xyz - w; s += uC.rgb * flashFall(dot(b, b), uL.w, uC.w) * F * min(ggx(max(dot(n2, h), 0.), .02) * .25, 60.); p = w; len = distance(w, eye);
       }
       c = s * through_(p);

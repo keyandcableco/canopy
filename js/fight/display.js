@@ -4,7 +4,7 @@
 // Three canvases: `world` covers the picture and is only wiped where the last marks were; `low` holds the radar with your quad to its left and the missiles to its right; `rim` shows the edge.
 // Sizes are in lines of a 1080 line picture (u of the canvas' own pixels each), so it looks the same on the laptop and on the television.
 import { PLAY } from '../const.js';
-import { EDGE } from '../fly/flight.js';
+import { EDGE } from '../fly/bounds.js';
 import { RULES } from './fight.js';
 import { WHITE, AMBER, CYAN, RED, TONES, DARK, edgeOf } from '../hud.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), PI = Math.PI;
@@ -57,7 +57,7 @@ export class Display {
     const m = this.msg, on = this.hud.on; this.t += dt; if (m) { this.msg = null; this.hud.say(m.s, m.sub, m.secs, m.tone); } if (this.hitT > 0) this.hitT -= dt; if (this.markT > 0) this.markT -= dt; if (this.flashT > 0) this.flashT -= dt;
     const e = this.stage.camera.matrixWorld.elements; if (e[5] > 0.15) this.yaw = Math.atan2(e[8], e[10]);      // the radar turns with the picture, and waits while that is upside down
     this.cover = false; this.wipe(); this.show(this.world, !!F); if (F) this.marks(dt, F, f, fpv, on);
-    this.show(this.low, on && f.state !== 'lost'); if (this.low.on) { this.radar(F, f); if (F) this.state(F); } this.edge(f); if (this.cover !== this.faint) { this.faint = this.cover; this.low.c.style.opacity = this.cover ? 0.3 : 1; }
+    this.show(this.low, on && f.state !== 'lost' && !this.hud.quiet); if (this.low.on) { this.radar(F, f); if (F) this.state(F); } this.edge(f); if (this.cover !== this.faint) { this.faint = this.cover; this.low.c.style.opacity = this.cover ? 0.3 : 1; }
   }
   // a mark over the instruments at the bottom: they step back so that it can be read
   over(x, y) { if (y > this.H * 0.972 - this.low.h - 20 * this.u && Math.abs(x - this.W / 2) < this.low.w / 2) this.cover = true; }

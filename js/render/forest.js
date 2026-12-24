@@ -3,20 +3,23 @@
 // grown square the jungle goes on as its own mirror image. Nothing is allocated per frame.
 import { FRAME, TOOLS } from './glsl.js';
 import { plantVS, plantFS, gridVS, barkFS, groundFS, solidFS, fallVS, fallFS, litterVS, litterFS, OUT } from './forest-glsl.js';
+import { kind, packPlants, ROW } from './pack.js';
 
-const CELL = 10, LAYER = 12, LISTW = 2048, LISTH = 48, MAXD = 640, FADE = 1.12;
-const MD = '#extension GL_ANGLE_multi_draw : require';
+const LISTW = 2048, LISTH = 48, FADE = 1.12;
+export const MD = '#extension GL_ANGLE_multi_draw : require';
+export const MAXD = 640;
 
 export class Forest {
-  constructor(g, half) {
-    this.g = g; this.half = half; const gl = g.gl; const f = FRAME + TOOLS, G = f + OUT;
-    this.pPlant = g.program('plant', FRAME + plantVS, G + plantFS, {}, MD); this.pPlantS = g.program('plant shadow', FRAME + plantVS, FRAME + plantFS, { SHADOW: 1 }, MD);
-    this.pBark = g.program('bark', FRAME + gridVS, G + barkFS, {}, MD); this.pGround = g.program('ground', FRAME + gridVS, G + groundFS, { GROUND: 1 }, MD); this.pSolidS = g.program('solid shadow', FRAME + gridVS, solidFS, { SHADOW: 1 }, MD);
-    this.pFall = g.program('falling', FRAME + fallVS, G + fallFS); this.pLitter = g.program('litter', FRAME + litterVS, G + litterFS);
-    this.uDraw = g.ubo('Draws', MAXD * 16); this.draws = new Uint32Array(MAXD * 4); this.empty = g.empty;
+  // all: defines for every program, more: { name: defines } for one of them; uDraw: the draws' block of another forest on the same card (the river's, rolling.js)
+  constructor(g, half, { all = {}, more = {}, uDraw = null } = {}) {
+    this.g = g; this.half = half; const gl = g.gl; const f = FRAME + TOOLS, G = f + OUT, P = (name, vs, fs, d = {}, ext = '') => g.program(name, vs, fs, { ...d, ...all, ...more[name] }, ext); this.make = P;
+    this.pPlant = P('plant', FRAME + plantVS, G + plantFS, {}, MD); this.pPlantS = P('plant shadow', FRAME + plantVS, FRAME + plantFS, { SHADOW: 1 }, MD);
+    this.pBark = P('bark', FRAME + gridVS, G + barkFS, {}, MD); this.pGround = P('ground', FRAME + gridVS, G + groundFS, { GROUND: 1 }, MD); this.pSolidS = P('solid shadow', FRAME + gridVS, solidFS, { SHADOW: 1 }, MD);
+    this.pFall = P('falling', FRAME + fallVS, G + fallFS); this.pLitter = P('litter', FRAME + litterVS, G + litterFS);
+    this.uDraw = uDraw || g.ubo('Draws', MAXD * 16); this.draws = new Uint32Array(MAXD * 4); this.empty = g.empty;
     this.counts = new Int32Array(MAXD); this.offs = new Int32Array(MAXD); this.insts = new Int32Array(MAXD); this.nDraw = 0;
     this.lists = [0, 1, 2].map(() => g.texture(LISTW, LISTH, 'r32ui')); this.li = 0; this.list = new Uint32Array(LISTW * LISTH); this.tmpB = new Uint16Array(LISTW * LISTH); this.tmpL = new Uint32Array(LISTW * LISTH); this.tris = 0; this.calls = 0; this.gl = gl;
-    this.planes = new Float32Array(20);
+    this.planes = new Float32Array(20); this.view = { x: .1, y: .1, z: .1, reach: .1, sx: 1, ox: .1, sz: 1, oz: .1, first: 0, bits: 0, close: false };
   }
 
   setAssets(A) { this.A = A; }
@@ -26,7 +29,7 @@ export class Forest {
     const { g, gl, A } = this; this.free(); this.J = J; this.density = density;
     this.bark = this.packBark(J.bark); this.ground = this.packGround(J.ground); this.packItems(J.items);
   }
-  free() { const { gl, g } = this; if (!this.J) return; for (const o of [this.bark, this.ground]) { gl.deleteVertexArray(o.vao); o.bufs.forEach(b => gl.deleteBuffer(b)); } g.drop(this.items, this.ground.hT, this.ground.mT); }
+  free() { const { gl, g } = this; if (!this.J) return; this.J = null; for (const o of [this.bark, this.ground]) { gl.deleteVertexArray(o.vao); o.bufs.forEach(b => gl.deleteBuffer(b)); } g.drop(this.items, this.ground.hT, this.ground.mT); }
 
   vao(vb, stride, uvAt, colAt, ib) {
     const gl = this.gl, v = gl.createVertexArray(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, stride, 12);
@@ -58,26 +61,18 @@ export class Forest {
   boxes(cells) { const n = cells.length, box = new Float32Array(n * 6); cells.forEach((c, i) => { box.set(c.lo, i * 6); box.set(c.hi, i * 6 + 3); }); return { n, box, cells, order: new Uint16Array(n * 4), key: new Float32Array(n * 4) }; }
 
   packItems(items) {
-    const { g, gl, A } = this, meshes = A.meshes, M = []; this.M = M; let total = 0, base = 0; const keep = this.density;
-    for (const [name, a] of Object.entries(items)) { const m = meshes[name]; if (!m || !a.length) continue; const r = Math.hypot(Math.max(Math.abs(m.lo[0]), Math.abs(m.hi[0])), Math.max(Math.abs(m.lo[1]), Math.abs(m.hi[1])), Math.max(Math.abs(m.lo[2]), Math.abs(m.hi[2])));
-      const solid = m.group === 'log' || m.group === 'rock' || m.group === 'stick', high = m.group === 'canopy' || m.group === 'drape', size = Math.hypot(m.hi[0] - m.lo[0], m.hi[1] - m.lo[1], m.hi[2] - m.lo[2]);
-      M.push({ name, m, a, r, solid, high, layers: m.lods.map(l => A.species.indexOf(l.species || m.species)), h: m.hi[1], base, nl: m.lods.length, end: high ? 175 : Math.min(130, Math.max(24, size * 75)), thin: solid || high ? 1 : keep }); base += m.lods.length; total += a.length / 10; }
+    const { gl, A, g } = this, names = Object.keys(items).filter(n => A.meshes[n] && items[n].length); this.kinds(names); const p = packPlants(items, A.meshes, [0, 0], { names, keep: this.density }), { n } = p, rows = p.data.length / ROW / 12;
+    this.nItems = n; this.P = new Float32Array(n * 4); for (let i = 0; i < n; i++) for (let c = 0; c < 4; c++) this.P[i * 4 + c] = p.data[i * 12 + c];
+    this.items = g.texture(ROW * 3, rows, 'rgba32f', { near: true }); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROW * 3, rows, gl.RGBA, gl.FLOAT, p.data);
+    this.runM = p.runM; this.runI = p.runI; this.runN = p.runN; const nc = p.end.length; this.cell = { n: nc, box: p.box, order: new Uint16Array(nc * 4), key: new Float32Array(nc * 4) }; this.cR0 = p.cell.subarray(0, nc); this.cR1 = p.cell.subarray(1); this.cEnd = p.end; this.setDetail(1, 1);
+  }
+  // the meshes that can be drawn, by number: their detail levels, and how far off each of them is used
+  kinds(names) {
+    const { A } = this, M = this.M = []; let base = 0; for (const name of names) { const m = A.meshes[name]; M.push({ name, m, ...kind(m), layers: m.lods.map(l => A.species.indexOf(l.species || m.species)), base, nl: m.lods.length }); base += m.lods.length; }
     this.nBuckets = base; this.bucketN = new Int32Array(base); this.bucketAt = new Int32Array(base); this.bM = new Uint16Array(base); this.bL = new Uint8Array(base);
     // squared distances (at scale 1) where each level starts, and where its fade-in ends
     this.lodN = new Uint8Array(M.length); this.lodD = new Float32Array(M.length * 8); this.lodE = new Float32Array(M.length * 8); this.end = new Float32Array(M.length); this.endE = new Float32Array(M.length); this.mBase = new Int32Array(M.length); this.mR = new Float32Array(M.length); this.mHigh = new Uint8Array(M.length);
     M.forEach((o, i) => { this.lodN[i] = o.nl; this.mBase[i] = o.base; this.mR[i] = o.r; this.mHigh[i] = o.high ? 1 : 0; for (let k = 0; k < o.nl; k++) { this.bM[o.base + k] = i; this.bL[o.base + k] = k; } });
-    // sort by cell, then mesh
-    const mi = new Uint16Array(total), at = new Uint32Array(total), key = new Float64Array(total), H = this.half + 30, W = Math.ceil(2 * H / CELL); let n = 0;
-    M.forEach((o, i) => { for (let k = 0; k < o.a.length / 10; k++) { if (o.thin < 1 && ((k * 7919 + 13) % 1000) / 1000 > o.thin) continue; const p = k * 10, cx = Math.floor((o.a[p] + H) / CELL), cz = Math.floor((o.a[p + 2] + H) / CELL), cy = Math.max(0, Math.min(7, Math.floor((o.a[p + 1] + 6) / LAYER))); mi[n] = i; at[n] = p; key[n] = ((cz * W + cx) * 8 + cy) * 4096 + i; n++; } });
-    const ord = new Uint32Array(n); for (let i = 0; i < n; i++) ord[i] = i; ord.sort((a, b) => key[a] - key[b]); this.nItems = n;
-    const TW = 1536, rows = Math.ceil(n / 512) || 1, data = new Float32Array(TW * rows * 4), P = this.P = new Float32Array(n * 4), cells = [], runs = []; let last = -1, cell = null;
-    for (let i = 0; i < n; i++) {
-      const s = ord[i], o = M[mi[s]], a = o.a, p = at[s], q = i * 12, sc = a[p + 7], R = o.r * sc; data[q] = P[i * 4] = a[p]; data[q + 1] = P[i * 4 + 1] = a[p + 1]; data[q + 2] = P[i * 4 + 2] = a[p + 2]; data[q + 3] = P[i * 4 + 3] = sc; data[q + 4] = a[p + 3]; data[q + 5] = a[p + 4]; data[q + 6] = a[p + 5]; data[q + 7] = a[p + 6]; data[q + 8] = a[p + 8]; data[q + 9] = a[p + 9]; data[q + 10] = o.h * sc; data[q + 11] = (Math.sin(i * 12.9898) * 43758.5453 % 1 + 1) % 1;
-      const ck = Math.floor(key[s] / 4096); if (ck !== last) { cell = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], r0: runs.length, r1: 0, maxEnd: 0 }; cells.push(cell); last = ck; runs.push([mi[s], i, 0]); } else if (runs[runs.length - 1][0] !== mi[s]) runs.push([mi[s], i, 0]); runs[runs.length - 1][2]++; cell.r1 = runs.length; cell.maxEnd = Math.max(cell.maxEnd, o.end * Math.max(1, sc));
-      for (let c = 0; c < 3; c++) { cell.lo[c] = Math.min(cell.lo[c], a[p + c] - R); cell.hi[c] = Math.max(cell.hi[c], a[p + c] + R); }
-    }
-    this.items = g.texture(TW, rows, 'rgba32f', { near: true }); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, rows, gl.RGBA, gl.FLOAT, data);
-    this.runM = Uint16Array.from(runs, r => r[0]); this.runI = Uint32Array.from(runs, r => r[1]); this.runN = Uint32Array.from(runs, r => r[2]); this.cell = this.boxes(cells); this.cR0 = Uint32Array.from(cells, c => c.r0); this.cR1 = Uint32Array.from(cells, c => c.r1); this.cEnd = Float32Array.from(cells, c => c.maxEnd); this.setDetail(1, 1); for (const o of M) o.a = null;
   }
   // lod > 1 keeps finer plants farther out; reach > 1 draws small plants farther
   setDetail(lod, reach) {
@@ -94,9 +89,10 @@ export class Forest {
         let out = false; for (let p = 0; p < 20; p += 4) if (P[p] * (P[p] > 0 ? x1 : x0) + P[p + 1] * (P[p + 1] > 0 ? y1 : y0) + P[p + 2] * (P[p + 2] > 0 ? z1 : z0) + P[p + 3] < 0) { out = true; break; } if (out) continue;
         order[n] = i * 4 + m; key[n++] = d2;
       } }
-    // insertion by Shell sort: a few hundred entries, no garbage
+    this.nearFirst(order, key, n); return n;
+  }
+  nearFirst(order, key, n) {      // insertion by Shell sort: a few hundred entries, no garbage
     for (let gap = n >> 1; gap > 0; gap >>= 1) for (let i = gap; i < n; i++) { const k = key[i], v = order[i]; let j = i; while (j >= gap && key[j - gap] > k) { key[j] = key[j - gap]; order[j] = order[j - gap]; j -= gap; } key[j] = k; order[j] = v; }
-    return n;
   }
   frustum(vp) {      // planes from the view-projection: left, right, bottom, top, near
     const P = this.planes, m = vp; for (let k = 0; k < 5; k++) { const r = k >> 1, s = k & 1 ? -1 : 1; let l = 0; for (let c = 0; c < 4; c++) { const v = P[k * 4 + c] = m[c * 4 + 3] + s * m[c * 4 + r]; if (c < 3) l += v * v; } l = 1 / Math.sqrt(l); for (let c = 0; c < 4; c++) P[k * 4 + c] *= l; }
@@ -107,24 +103,35 @@ export class Forest {
 
   // choose plants: walks visible cells near to far, writes one list entry per plant and level
   choose(eye, sx, sz, reach) {
-    const n = this.see(this.cell, eye, sx, sz, reach), { P, lodN, lodD, lodE, end, endE, runM, runI, runN, cR0, cR1, tmpB, tmpL, bucketN, bucketAt, mBase, mR, planes: F } = this, H2 = 2 * this.half, cap = tmpL.length - 2, R2 = reach * reach; let c = 0; bucketN.fill(0);
+    const n = this.see(this.cell, eye, sx, sz, reach), { cR0, cR1, view: w } = this, H2 = 2 * this.half; this.nPlants = 0; this.bucketN.fill(0); w.y = eye[1]; w.reach = reach;
     for (let q = 0; q < n; q++) {
-      const v = this.cell.order[q], ci = v >> 2, m = v & 3, mb = m << 22, ex = m & 1 ? H2 * sx - eye[0] : eye[0], ez = m & 2 ? H2 * sz - eye[2] : eye[2], ey = eye[1], close = this.cell.key[q] < 900;      // mirror the eye instead of the plants
-      for (let r = cR0[ci], r1 = cR1[ci]; r < r1; r++) {
-        const M = runM[r], b = mBase[M], nl = lodN[M], o = M * 8, E = end[M], Ee = endE[M], rad = mR[M];
-        for (let i = runI[r], e = i + runN[r]; i < e; i++) {
-          const k = i * 4, X = P[k], Y = P[k + 1], Z = P[k + 2], s = P[k + 3], dx = X - ex, dy = Y - ey, dz = Z - ez, d = (dx * dx + dy * dy + dz * dz), d2 = d / (s * s); if (d2 > E || d > R2) continue;
-          if (close) { const x = m & 1 ? H2 * sx - X : X, z = m & 2 ? H2 * sz - Z : Z, R = -rad * s; if (F[0] * x + F[1] * Y + F[2] * z + F[3] < R || F[4] * x + F[5] * Y + F[6] * z + F[7] < R || F[8] * x + F[9] * Y + F[10] * z + F[11] < R || F[12] * x + F[13] * Y + F[14] * z + F[15] < R || F[16] * x + F[17] * Y + F[18] * z + F[19] < R) continue; }
-          let l = nl - 1; while (l > 0 && d2 < lodD[o + l]) l--; if (c >= cap) continue;
-          if (l > 0 && d2 < lodE[o + l]) { let f = ((Math.sqrt(d2) - Math.sqrt(lodD[o + l])) / (Math.sqrt(lodE[o + l]) - Math.sqrt(lodD[o + l])) * 126 | 0) + 1; tmpB[c] = b + l; tmpL[c++] = (i | mb | f << 24) >>> 0; bucketN[b + l]++; tmpB[c] = b + l - 1; tmpL[c++] = (i | mb | f + 127 << 24) >>> 0; bucketN[b + l - 1]++; }
-          else { const f = d2 > Ee ? Math.max(1, ((E - d2) / (E - Ee) * 126 | 0)) : 0; tmpB[c] = b + l; tmpL[c++] = (i | mb | f << 24) >>> 0; bucketN[b + l]++; }
-        } } }
-    this.nPlants = c; const { list, draws, counts, offs, insts, M, bM, bL } = this; let at = 0, k = 0;
+      const v = this.cell.order[q], m = v & 3; w.bits = m << 22; w.x = m & 1 ? H2 * sx - eye[0] : eye[0]; w.z = m & 2 ? H2 * sz - eye[2] : eye[2]; w.sx = m & 1 ? -1 : 1; w.ox = m & 1 ? H2 * sx : 0; w.sz = m & 2 ? -1 : 1; w.oz = m & 2 ? H2 * sz : 0; w.close = this.cell.key[q] < 900;      // mirror the eye instead of the plants
+      this.pick(this, cR0[v >> 2], cR1[v >> 2], w);
+    }
+    this.deal();
+  }
+  // the plants of the runs r .. r1 of one cell. w: the eye as this cell sees it (x, y, z), the way from its places to the world (sx, ox, sz, oz), number of its first plant, bits for the shader
+  pick({ runM, runI, runN }, r, r1, w) {
+    const { P, lodN, lodD, lodE, end, endE, tmpB, tmpL, bucketN, mBase, mR, planes: F } = this, cap = tmpL.length - 2, R2 = w.reach * w.reach, ex = w.x, ey = w.y, ez = w.z, { sx, ox, sz, oz, close, first, bits: mb } = w; let c = this.nPlants;
+    for (; r < r1; r++) {
+      const M = runM[r], b = mBase[M], nl = lodN[M], o = M * 8, E = end[M], Ee = endE[M], rad = mR[M];
+      for (let i = first + runI[r], e = i + runN[r]; i < e; i++) {
+        const k = i * 4, X = P[k], Y = P[k + 1], Z = P[k + 2], s = P[k + 3], dx = X - ex, dy = Y - ey, dz = Z - ez, d = (dx * dx + dy * dy + dz * dz), d2 = d / (s * s); if (d2 > E || d > R2) continue;
+        if (close) { const x = X * sx + ox, z = Z * sz + oz, R = -rad * s; if (F[0] * x + F[1] * Y + F[2] * z + F[3] < R || F[4] * x + F[5] * Y + F[6] * z + F[7] < R || F[8] * x + F[9] * Y + F[10] * z + F[11] < R || F[12] * x + F[13] * Y + F[14] * z + F[15] < R || F[16] * x + F[17] * Y + F[18] * z + F[19] < R) continue; }
+        let l = nl - 1; while (l > 0 && d2 < lodD[o + l]) l--; if (c >= cap) continue;
+        if (l > 0 && d2 < lodE[o + l]) { let f = ((Math.sqrt(d2) - Math.sqrt(lodD[o + l])) / (Math.sqrt(lodE[o + l]) - Math.sqrt(lodD[o + l])) * 126 | 0) + 1; tmpB[c] = b + l; tmpL[c++] = (i | mb | f << 24) >>> 0; bucketN[b + l]++; tmpB[c] = b + l - 1; tmpL[c++] = (i | mb | f + 127 << 24) >>> 0; bucketN[b + l - 1]++; }
+        else { const f = d2 > Ee ? Math.max(1, ((E - d2) / (E - Ee) * 126 | 0)) : 0; tmpB[c] = b + l; tmpL[c++] = (i | mb | f << 24) >>> 0; bucketN[b + l]++; }
+      } }
+    this.nPlants = c;
+  }
+  // what was picked, one draw for each level of each mesh
+  deal() {
+    const { list, draws, counts, offs, insts, M, bM, bL, bucketN, bucketAt, tmpB, tmpL, nPlants: c } = this; let at = 0, k = 0;
     // finest levels first: they are the nearest, and hide the rest
     for (let lev = 0; lev < 8; lev++) for (let b = 0; b < this.nBuckets; b++) { if (bL[b] !== lev || !bucketN[b]) continue; const o = M[bM[b]], L = o.m.lods[lev]; bucketAt[b] = at; if (k < MAXD) { draws[k * 4] = at; draws[k * 4 + 1] = o.layers[lev]; draws[k * 4 + 2] = o.solid ? 0 : 255; counts[k] = L.i[1]; offs[k] = L.i[0] * 4; insts[k] = bucketN[b]; this.tris += L.i[1] / 3 * bucketN[b]; k++; } at += bucketN[b]; }
     for (let i = 0; i < c; i++) list[bucketAt[tmpB[i]]++] = tmpL[i]; this.nDraw = k;
   }
-  sendList(n) { const gl = this.gl, t = this.lists[this.li = (this.li + 1) % 3], full = n >> 11, rest = n & 2047; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.id); if (full) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, LISTW, full, gl.RED_INTEGER, gl.UNSIGNED_INT, this.list, 0); if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, full, rest, 1, gl.RED_INTEGER, gl.UNSIGNED_INT, this.list, full * LISTW); return t; }
+  sendList(n) { const gl = this.gl, t = this.lists[this.li = (this.li + 1) % this.lists.length], full = n >> 11, rest = n & 2047; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.id); if (full) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, LISTW, full, gl.RED_INTEGER, gl.UNSIGNED_INT, this.list, 0); if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, full, rest, 1, gl.RED_INTEGER, gl.UNSIGNED_INT, this.list, full * LISTW); return t; }
   multi(n) { this.g.multi.multiDrawElementsWEBGL(this.gl.TRIANGLES, this.counts, 0, this.gl.UNSIGNED_INT, this.offs, 0, n); }
   multiI(n) { this.g.multi.multiDrawElementsInstancedWEBGL(this.gl.TRIANGLES, this.counts, 0, this.gl.UNSIGNED_INT, this.offs, 0, this.insts, 0, n); }
 

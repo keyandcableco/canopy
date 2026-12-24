@@ -1,7 +1,7 @@
 # Long-range mode: the plan
 
 Greg, 2026-12-24: "I would love a 'long-range FPV' mode that flies me through a procedurally generated jungle", then: "the journey, with pure cruise as an option, and an increasingly tight gap difficulty as another type of challenge".
-Step 2 is being built (contract: `DEV.md`, "The river"). The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
+Steps 1 and 2 are built: Cruise can be flown (`DEV.md`, "The river"). Greg flies it next, before the journey is built. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
 
 ## What it is
 
@@ -54,7 +54,7 @@ Greg flies after steps 2, 3, 4 and 5; each can change the next.
 
 ## What could go wrong
 
-1. **Heat.** From about 76 °C every version falls to 35 to 40 fps, and this mode flies longest while growing the world too. Step 1, done 2026-12-24 (`lab/long-range/heat/`): ten minutes of today's jungle flown at 25 m/s while 300 river pieces were grown and loaded and the sun map was redrawn in tiles. 59.9 fps in every minute, three frames over 25 ms and none over 34 in the ten minutes, graphics card 12 of 16.7 ms, a piece grown in 0.5 s of the 2 s there are, processor 62 to 87 °C. So no fallback is needed so far. That was a hidden browser with a camera instead of the game: a real full-screen window with the whole game is still to be tested.
+1. **Heat.** From about 76 °C every version falls to 35 to 40 fps, and this mode flies longest while growing the world too. Step 1, done 2026-12-24 (`lab/long-range/heat/`): ten minutes of today's jungle flown at 25 m/s while 300 river pieces were grown and loaded and the sun map was redrawn in tiles. 59.9 fps in every minute, three frames over 25 ms and none over 34 in the ten minutes, graphics card 12 of 16.7 ms, a piece grown in 0.5 s of the 2 s there are, processor 62 to 87 °C. So no fallback is needed so far. That was a hidden browser with a camera instead of the game. The whole game with a robot flying it, 10 km up the river at 20 m/s in a hidden browser, the same day: 60 fps from the second kilometre on, one frame over 25 ms in those nine, 1.9 GB on the card from start to end, processor 67 to 89 °C, card up to 84 °C. Warm like that the picture is drawn at about 80% of its size and stretched. Why it stutters when hot: above about 85 °C the laptop's heat service (thermald) makes every core idle part of the time (`intel_powerclamp`; `/sys/class/thermal/cooling_device8/cur_state` is 0 or more while it does, -1 when off). Twenty seconds of that gave 85 slow frames, none of it gave 1 to 5 a start. A real full-screen window is still to be tested.
 2. **Sameness.** All trees share one kind of canopy leaf. Places and light have to carry it; a second leaf scan would help most.
 3. **Dullness.** The 7-inch has less than half the punch he is used to, and above 8 m nothing makes you steer. Hence crowns, vines and narrow places across the river.
 4. **Snow that nags.** Mast spacing and the 0.4 for leaves are guesses about fun; both are one number.

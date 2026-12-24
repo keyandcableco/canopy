@@ -1,7 +1,7 @@
 // Canopy — js/render/glsl.js: the shader text every pass shares: the frame's numbers, small tools, the mist, and one light for everything (bark, ground, leaves, water
 // and the guests that the fly part adds), so nothing looks pasted in.
 export const FLASHES = 6;
-export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1;      // size of the block below, in vec4
+export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1 + 2;      // size of the block below, in vec4
 export const FRAME = /* glsl */`
 layout(std140) uniform Frame {
   mat4 uVP, uVPn, uPrevVP, uInvVP;      // with TAA jitter, without, last frame's without, inverse of the first
@@ -15,7 +15,7 @@ layout(std140) uniform Frame {
   vec4 uVolO, uVolS;      // sky volume: origin, 1 / extent; uVolO.w: how far the forest is drawn; uVolS.w: how many flashes there are now
   vec4 uRes;       // drawn size in pixels, 1 / that
   vec4 uUV;        // drawn part of the textures x, y; water level; seconds since the last frame
-  vec4 uEdge;      // half size of the grown square, side of the camera x, z; how far mist is marched
+  vec4 uEdge;      // half size of the grown square (0: the river, which has no square and no mirror), side of the camera x, z; how far mist is marched
   vec4 uFog;       // density at the ground, 1 / its fall-off height, ground level, density everywhere
   vec4 uMisc;      // tan of the half view across, up, wind, detail (1 high, 0 low)
   vec4 uAir;       // light of the mist: everywhere, under open sky, from sun near by; curve of the sky volume (over 1 deepens the shade)
@@ -25,8 +25,17 @@ layout(std140) uniform Frame {
   vec4 uBlob[4];   // soft shadows of guests: centre, radius
   vec4 uFlash[12]; // short-lived lights (a fight): place, how far they reach | light at one metre rgb, how wide the source is
   vec4 uShock;     // a burst that shakes the leaves: centre, how far its front has got (0 = none)
+  vec4 uSunIn, uVolIn;      // river only: where the sun map and the sky volume hold what belongs there: middle x, z, half size x, z (the sun map's measured where the rays meet y = 0)
 };
 #define PI 3.14159265
+// which world is this? The big passes are compiled for one of them (ROUND or RIVER), so neither pays for the other; whoever has no such define (guests, sparks) asks the frame
+#if defined(ROUND)
+#define UPRIVER false
+#elif defined(RIVER)
+#define UPRIVER true
+#else
+#define UPRIVER (uEdge.x <= 0.)
+#endif
 `;
 
 export const FULL_VS = /* glsl */`out vec2 vUV; void main() { vUV = vec2(gl_VertexID == 1 ? 2. : 0., gl_VertexID == 2 ? 2. : 0.); gl_Position = vec4(vUV * 2. - 1., 0., 1.); }`;
@@ -38,7 +47,9 @@ vec2 octE(vec3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); vec2 o = n.z >= 0. ? n.
 vec3 octD(vec2 e) { e = e * 2. - 1.; vec3 n = vec3(e, 1. - abs(e.x) - abs(e.y)); float t = max(-n.z, 0.); n.x += n.x >= 0. ? -t : t; n.y += n.y >= 0. ? -t : t; return normalize(n); }
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 // the grown square goes on as its own mirror image beyond its edges, so there is never an end to see
-vec3 fold(vec3 p) { vec2 a = abs(p.xz); p.xz = sign(p.xz) * (uEdge.x - abs(uEdge.x - a)); return p; }
+vec3 fold(vec3 p) { if (UPRIVER) return p; vec2 a = abs(p.xz); p.xz = sign(p.xz) * (uEdge.x - abs(uEdge.x - a)); return p; }
+// on the river the origin of all places moves by 256 m now and then. Patterns laid over the world therefore repeat a whole number of times in 256 m there, so nothing jumps
+float per(float k) { return UPRIVER ? floor(k * 256. + .5) / 256. : k; }
 vec3 worldAt(vec2 uv, float z) { vec4 h = uInvVP * vec4(uv * 2. - 1., z * 2. - 1., 1.); return h.xyz / h.w; }
 `;
 
@@ -63,11 +74,15 @@ uniform sampler2D tSunZ;
  uniform sampler2D tEnv;
 vec3 volUV(vec3 p) { return (p - uVolO.xyz) * uVolS.xyz; }
 vec3 sunUV(vec3 p) { return vec3((p.xz - uMapY.zw * p.y) * uMap.xy + uMap.zw, 1. - (p.y - uMapY.x) * uMapY.y); }
-float skyOpen(vec3 p) { float e = clamp((p.y - uVolO.y) * uVolS.y - .92, 0., .08) / .08; return mix(pow(textureLod(tSky, volUV(p), 0.).r, uAir.w), 1., e); }
+// the river's light covers 256 m round the eye and wraps round. Beyond what is ready, far off in the mist, a guess by height takes over: 1 inside, 0 outside
+float within(vec2 p, vec4 r) { if (!UPRIVER) return 1.; vec2 d = r.zw - abs(p - r.xy); return clamp(min(d.x, d.y) * .1, 0., 1.); }
+float guess(float y) { return mix(.12, 1., smoothstep(14., 46., y)); }
+float skyOpen(vec3 p) { float e = clamp((p.y - uVolO.y) * uVolS.y - .92, 0., .08) / .08, o = mix(pow(textureLod(tSky, volUV(p), 0.).r, uAir.w), 1., e), w = within(p.xz, uVolIn); return w < 1. ? mix(guess(p.y), o, w) : o; }
+float sunny(vec3 p, float lod) { float s = textureLod(tSunny, volUV(p), lod).r, w = within(p.xz, uVolIn); return w < 1. ? mix(guess(p.y), s, w) : s; }      // how much sun the air round p gets
 float blobs(vec3 p) {      // soft shadow of the quad and the like: distance from its middle to the line towards the sun
   float s = 1.; for (int i = 0; i < 4; i++) { vec4 b = uBlob[i]; if (b.w <= 0.) break; vec3 d = b.xyz - p; float t = dot(d, uSun.xyz); if (t < .02) continue; float r = length(d - uSun.xyz * t), w = b.w * .55 + t * .012; s *= 1. - .85 * exp(-r * r / (w * w)) * min(1., b.w / w * 1.4); } return s;
 }
-float sunAt(vec3 p, vec3 n, float jit, int taps) {
+float sunMap(vec3 p, vec3 n, float jit, int taps) {
   float b = blobs(p); vec3 q = sunUV(p); if (q.z <= 0.) return b; q.z -= .02 * uMapY.y;
   if (taps <= 1) return b * texture(tSun, q);
   float a = jit * 6.2831853, near = 0., cnt = 0.; vec2 R = vec2(cos(a), sin(a));
@@ -83,6 +98,8 @@ float sunAt(vec3 p, vec3 n, float jit, int taps) {
   for (int i = 0; i < taps; i++) { float r = sqrt((float(i) + .5) / float(taps)) * rad, t = float(i) * 2.399963; vec2 o = r * vec2(cos(t) * R.x - sin(t) * R.y, sin(t) * R.x + cos(t) * R.y); s += texture(tSun, vec3(q.xy + o * uMap.xy, q.z)); }
   return b * s / float(taps);
 }
+float sunAt(vec3 p, vec3 n, float jit, int taps) { float s = sunMap(p, n, jit, taps), w = within(p.xz - uMapY.zw * p.y, uSunIn); return w < 1. ? mix(guess(p.y), s, w) : s; }
+float sunRay(vec3 p) { vec3 u = sunUV(p); float s = u.z <= 0. ? 1. : texture(tSun, u), w = within(p.xz - uMapY.zw * p.y, uSunIn); return w < 1. ? mix(guess(p.y), s, w) : s; }      // the sun in the air: one look
 vec3 shLight(vec3 n) { return max(vec3(0.), uSH[0].rgb + uSH[1].rgb * n.y + uSH[2].rgb * n.z + uSH[3].rgb * n.x + uSH[4].rgb * n.x * n.y + uSH[5].rgb * n.y * n.z + uSH[6].rgb * (3. * n.z * n.z - 1.) + uSH[7].rgb * n.x * n.z + uSH[8].rgb * (n.x * n.x - n.y * n.y)); }
 vec3 envAt(vec3 d, float rough) { vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + .5, acos(clamp(d.y, -1., 1.)) / PI); return textureLod(tEnv, uv, 1. + rough * 5.5).rgb; }
 struct Sky { float open; vec3 dir, bounce; };
@@ -90,7 +107,7 @@ Sky skyFrom(vec3 p) {      // how open the sky is here, from where the light com
   Sky s; const vec2 k = vec2(1., -1.); float e = 2.2; vec3 q = p + vec3(0., .8, 0.);
   float a = skyOpen(q + e * k.xyy), b = skyOpen(q + e * k.yyx), c = skyOpen(q + e * k.yxy), d = skyOpen(q + e * k.xxx);
   s.open = .25 * (a + b + c + d); s.dir = normalize(vec3(0., .10 + .25 * s.open, 0.) + a * k.xyy + b * k.yyx + c * k.yxy + d * k.xxx);
-  float g = textureLod(tSunny, volUV(p - vec3(0., .8, 0.)), 1.4).r, h = textureLod(tSunny, volUV(p), 2.6).r; s.bounce = uSunE.rgb * vec3(.105, .088, .034) * (g + h); return s;
+  float g = sunny(p - vec3(0., .8, 0.), 1.4), h = sunny(p, 2.6); s.bounce = uSunE.rgb * vec3(.105, .088, .034) * (g + h); return s;
 }
 vec3 ambient(Sky s, vec3 n, float ao) {
   float w = .5 + .5 * dot(n, s.dir); vec3 sh = shLight(n);

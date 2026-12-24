@@ -4,6 +4,7 @@
 import { SUN } from '../const.js';
 import { sat, smooth, lerp, hyp, unit, resample, TAU } from './num.js';
 
+const ROOM = 40000, V1 = new Float32Array(ROOM), O1 = new Float32Array(ROOM), N3 = new Float32Array(3 * ROOM), P3 = new Float32Array(3 * ROOM); let D3 = null;          // working room for one sheet, the same for every skin (D3: in full numbers, made when the river asks for it)
 const CELL = 24, SHADE = (l => [-SUN[0] / l, -SUN[2] / l])(Math.hypot(SUN[0], SUN[2]));          // the side of a trunk that never dries
 class Buf {
   constructor() { this.pos = new Float32Array(6144); this.nor = new Float32Array(6144); this.uv = new Float32Array(4096); this.col = new Uint8Array(8192); this.idx = new Uint32Array(12288); this.nv = 0; this.ni = 0; }
@@ -15,14 +16,15 @@ class Buf {
 }
 
 export class Skin {
-  // sizes: metres one repeat of each bark picture covers. reach: nothing solid is needed further out than this
-  constructor(land, solids, nz, sizes, reach) { this.land = land; this.solids = solids; this.nz = nz; this.sizes = sizes; this.reach = reach; this.cells = new Map(); this.perch = []; this.hang = []; this.wood = []; this.tris = 0; this.kinds = {}; this.joints = []; this.P = new Float32Array(3 * 40000); this.N = new Float32Array(3 * 40000); this.V = new Float32Array(40000); this.O = new Float32Array(40000); this.B = [0, 0]; this.map = new Int32Array(1); }
-  cell(surf, x, z) { const k = surf + 3 * (Math.floor(x / CELL + 0.5) + 8 + 32 * (Math.floor(z / CELL + 0.5) + 8)); let b = this.cells.get(k); if (!b) { this.cells.set(k, b = new Buf()); b.surf = surf; b.at = new Map(); } return b; }
+  // sizes: metres one repeat of each bark picture covers. inside(x, z): is anything solid needed there? o: [x, z] taken off every corner that is handed out, for places far from the middle of the world,
+  // where the card's numbers are too coarse for a thin vine (steps of 2 mm at 16 km); the bark is then worked out in full numbers
+  constructor(land, solids, nz, sizes, inside, o = null) { this.land = land; this.solids = solids; this.nz = nz; this.sizes = sizes; this.inside = inside; this.ox = o ? o[0] : 0; this.oz = o ? o[1] : 0; this.cells = new Map(); this.perch = []; this.hang = []; this.wood = []; this.tris = 0; this.kinds = {}; this.joints = []; this.P = o ? D3 ||= new Float64Array(3 * ROOM) : P3; this.N = N3; this.V = V1; this.O = O1; }
+  cell(surf, x, z) { const k = surf + 3 * (Math.floor(x / CELL + 0.5) + 512 + 1024 * Math.floor(z / CELL + 0.5)); let b = this.cells.get(k); if (!b) { this.cells.set(k, b = new Buf()); b.surf = surf; b.at = new Map(); } return b; }
 
   // nr rows of nc points in this.P (row by row; column nc-1 lies on column 0 for a closed stem). U = u per column (or per point when uu), V per point or row, O per point: closeness to other wood, 1 open.
   // o: { surf, prev, next: neighbours for the normals across doubled columns, moss, wet, sway0, sway1, join: [normals of the first row, weights per row], open: rows to leave alone }
   sheet(nr, nc, U, uu, o) {
-    const P = this.P, N = this.N, V = this.V, O = this.O, n3 = this.nz.n3, prev = o.prev, next = o.next, out = o.flip ? -1 : 1;
+    const { P, N, V, O, ox, oz } = this, n3 = this.nz.n3, prev = o.prev, next = o.next, out = o.flip ? -1 : 1;
     for (let j = 0, k = 0; j < nr; j++) { const j0 = (j ? j - 1 : j) * nc, j1 = (j < nr - 1 ? j + 1 : j) * nc;
       for (let i = 0; i < nc; i++, k++) {
         const a = (j * nc + (next ? next[i] : i === nc - 1 ? 1 : i + 1)) * 3, b = (j * nc + (prev ? prev[i] : i === 0 ? nc - 2 : i - 1)) * 3, c = (j1 + i) * 3, d = (j0 + i) * 3;
@@ -38,7 +40,7 @@ export class Skin {
       const g0 = o.flat ? g : height(gx, gz);
       for (let i = 0; i < nc; i++, v++) {
         const k = j * nc + i, x = P[k * 3], y = P[k * 3 + 1], z = P[k * 3 + 2], nx = N[k * 3], ny = N[k * 3 + 1], nz = N[k * 3 + 2], h = y - (o.flat ? height(x, z) : g0), q = n3(x * 0.8, y * 0.55, z * 0.8), q2 = o.fine ? n3(x * 2.9, y * 2.1, z * 2.9) : q * 0.4, low = h < 0 ? 1 : Math.exp(-h / 2.6);
-        b.pos[v * 3] = x; b.pos[v * 3 + 1] = y; b.pos[v * 3 + 2] = z; b.nor[v * 3] = nx; b.nor[v * 3 + 1] = ny; b.nor[v * 3 + 2] = nz; b.uv[v * 2] = uu ? U[k] : U[i]; b.uv[v * 2 + 1] = V[k];
+        b.pos[v * 3] = x - ox; b.pos[v * 3 + 1] = y; b.pos[v * 3 + 2] = z - oz; b.nor[v * 3] = nx; b.nor[v * 3 + 1] = ny; b.nor[v * 3 + 2] = nz; b.uv[v * 2] = uu ? U[k] : U[i]; b.uv[v * 2 + 1] = V[k];
         const side = nx * SHADE[0] + nz * SHADE[1], close = O[k] * (1 - 0.6 * Math.exp(-Math.max(0, h) / 0.28)) * (ny < 0 ? 1 + 0.25 * ny : 1);
         b.col[v * 4] = 255 * sat(close); b.col[v * 4 + 1] = 255 * moss * sat(0.95 * Math.max(0, ny) + 0.3 * side + 0.62 * low + 0.75 * q + 0.35 * q2 - 0.34 + 0.25 * (1 - O[k]));
         b.col[v * 4 + 2] = 255 * wet * sat((h < 0 ? 0.8 : 0.8 * Math.exp(-h / 0.9)) + 0.22 * Math.exp(-h / 7) + 0.3 * Math.max(0, -ny) + 0.42 * n3(x * 1.7, y * 0.22, z * 1.7) + 0.35 * (1 - O[k])); b.col[v * 4 + 3] = sway;
@@ -102,7 +104,7 @@ export class Skin {
     return M;
   }
   dir(M, j) { const a = M[j ? j - 1 : 0], b = M[j < M.length - 1 ? j + 1 : j], x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2], l = hyp(x, y, z) || 1; return [x / l, y / l, z / l]; }
-  capsule(a, b, mat) { if (Math.hypot(a[0], a[2]) > this.reach && Math.hypot(b[0], b[2]) > this.reach) return; this.solids.capsule(a[0], a[1], a[2], b[0], b[1], b[2], (a[3] + b[3]) / 2, { mat, what: this.what }); }
+  capsule(a, b, mat) { if (!this.inside(a[0], a[2]) && !this.inside(b[0], b[2])) return; this.solids.capsule(a[0], a[1], a[2], b[0], b[1], b[2], (a[3] + b[3]) / 2, { mat, what: this.what }); }
   // as few capsules as keep within about 2 cm of the line and its thickness
   capsules(M, mat) {
     for (let i = 0; i < M.length - 1;) { let j = i + 1; for (; j + 1 < M.length; j++) { const a = M[i], b = M[j + 1], L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2; if (L2 > 9 || Math.abs(a[3] - b[3]) > 0.035) break; let ok = true;
@@ -112,7 +114,7 @@ export class Skin {
 
   // A giant's foot and trunk in one skin. Every row is an outline of the tree at one height: circle above, and lower down drawn out into the fins of the buttress roots.
   trunk(t, o) {
-    const near = Math.hypot(t.x, t.z) < this.reach, F = t.finList || [], K = near ? 6 : 4, P = this.P, V = this.V, O = this.O, h = this.land.height, surf = o.surf, S = this.sizes[surf], y0 = t.y0, gt = t.kind === 'giant'; let top = 0;
+    const near = t.near, F = t.finList || [], K = near ? 6 : 4, P = this.P, V = this.V, O = this.O, h = this.land.height, surf = o.surf, S = this.sizes[surf], y0 = t.y0, gt = t.kind === 'giant'; let top = 0;
     const from = o.from || 0, sides = o.sides || (near ? 26 : 12), reps = Math.max(1, Math.round(TAU * t.rad(3) / S)), uOf = a => a / TAU * reps * S;
     if (F.length) {
       const nf = F.length, H = Math.max(...F.map(f => f.H)); top = H + 0.4; const ys = near ? [-1.0, -0.35, 0, 0.14] : [-1.2, 0]; for (let k = 1, m = near ? 11 : 5; k <= m; k++) ys.push(0.14 + (top - 0.14) * Math.pow(k / m, 1.5));
