@@ -54,7 +54,7 @@ Greg flies after steps 2, 3, 4 and 5; each can change the next.
 
 ## What could go wrong
 
-1. **Heat.** From about 76 °C every version falls to 35 to 40 fps, and this mode flies longest while growing the world too. Step 1 answers it. Not tested yet: growing, loading and drawing all together, and anything longer than a minute.
+1. **Heat.** From about 76 °C every version falls to 35 to 40 fps, and this mode flies longest while growing the world too. Step 1, done 2026-12-24 (`lab/long-range/heat/`): ten minutes of today's jungle flown at 25 m/s while 300 river pieces were grown and loaded and the sun map was redrawn in tiles. 59.9 fps in every minute, three frames over 25 ms and none over 34 in the ten minutes, graphics card 12 of 16.7 ms, a piece grown in 0.5 s of the 2 s there are, processor 62 to 87 °C. So no fallback is needed so far. That was a hidden browser with a camera instead of the game: a real full-screen window with the whole game is still to be tested.
 2. **Sameness.** All trees share one kind of canopy leaf. Places and light have to carry it; a second leaf scan would help most.
 3. **Dullness.** The 7-inch has less than half the punch he is used to, and above 8 m nothing makes you steer. Hence crowns, vines and narrow places across the river.
 4. **Snow that nags.** Mast spacing and the 0.4 for leaves are guesses about fun; both are one number.
