@@ -13,12 +13,12 @@ import { taaFS, smearFS, blurFS, downFS, upFS, meterFS, lensFS } from './post.js
 
 // everything that sets the mood, in one place. Light is in made-up units: open shade is about 1.
 export const LOOK = {
-  sun: [17.0, 14.8, 11.4], sunMist: 1.35,    // sunlight; how strongly it lights the mist (the shafts)
+  sun: [17.0, 14.8, 11.4], sunMist: 2.0,    // sunlight; how strongly it lights the mist (the shafts)
   sky: [3.1, 3.5, 3.5], leak: .30,            // the open sky; light that seeps through the canopy
-  fog: .0125, fogH: 22, fogAll: .0032,        // mist at the ground (per metre), height over which it thins out, mist everywhere
-  mistAll: .022, mistSky: .24, mistSun: .030, shade: 1.6,      // light of the mist everywhere, under open sky, near sunlit places; over 1 deepens the shade under the trees
+  fog: .0065, fogH: 22, fogAll: .0023,        // mist at the ground (per metre), height over which it thins out, mist everywhere
+  mistAll: .019, mistSky: .24, mistSun: .030, shade: 1.6,      // light of the mist everywhere, under open sky, near sunlit places; over 1 deepens the shade under the trees
   key: .41, evLo: .22, evHi: 2.6,             // exposure: brightness aimed for, limits
-  contrast: 1.46, colour: 1.10,               // the film curve
+  contrast: 1.52, colour: 1.26,               // the film curve
   wind: 1,
 };
 const QUALITY = {

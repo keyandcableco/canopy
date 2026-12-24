@@ -42,7 +42,7 @@ addEventListener('error', e => console.error('PAGE ' + e.message + ' ' + (e.file
 async function begin() {
   menu.show('load'); menu.progress(0, 'Finding the way in'); await painted(); let Stage, growJungle;
   if (Q.has('plain')) { const m = await import('./fly/stand-in.js'); growJungle = m.growJungle; Stage = await m.plainStage(); } else [{ Stage }, { growJungle }] = await Promise.all([import('./render/stage.js'), import('./grow/index.js')]);
-  const part = (a, b, what) => k => menu.progress(a + (b - a) * clamp(k, 0, 1), what); stage = new Stage(canvas, { quality }); stage.resize(innerWidth, innerHeight);
+  const part = (a, b, what) => k => menu.progress(a + (b - a) * clamp(k, 0, 1), what); stage = new Stage(canvas, { quality }); fit();
   part(0.02, 0.02, 'Bringing in leaves and bark')(0); await stage.load(f => 'assets/' + f, part(0.02, 0.5)); menu.progress(0.52, 'Growing the jungle'); await painted();
   J = await growJungle({ seed: +(Q.get('seed') || SEED), meshes: stage.meshes, density: 1, surfaces: stage.assets?.json?.surfaces }); menu.progress(0.72, 'Letting the light in'); await painted(); await stage.setWorld(J, part(0.72, 0.92)); menu.progress(0.93, 'Listening'); await painted();
   flight = new Flight(J, { flight: S.flight.keys, blades: S.blades, sprung: true }); flight.on = { hit: onHit, crash: onCrash, back: onBack, window: onWindow, streak: onStreak }; line = loopLine(J.tour); eye.s = nearestOn(line, J.spawn.p);
@@ -52,6 +52,8 @@ async function begin() {
   Input.poll(); Input.moved(''); draw(0.016); await painted(); menu.show('title'); last = performance.now(); requestAnimationFrame(frame); if (Q.has('auto')) start('keys', 'keys'); window.READY = true;
 }
 const aspect = () => innerWidth / innerHeight;
+// on a big screen the jungle is drawn at no more than 1080 lines and stretched (the figures over it stay sharp): four times the pixels would be a quarter of the frames
+function fit() { const k = Math.min(1, Math.sqrt(1920 * 1080 / (innerWidth * innerHeight))); stage.resize(Math.round(innerWidth * k), Math.round(innerHeight * k)); }
 
 // ---------------------------------------------------------------- things you can set
 function setMode(id) { if (id === flight.flight) return; flight.setFlight(id); S.flight[kind] = id; keep(); }
@@ -103,7 +105,7 @@ function lens(fpv, dt) {
   // breaking up: a burst after a knock, more and more of it towards the edge, all of it when the signal is lost
   glitch = Math.max(0, glitch - dt * (glitch > 0.5 ? 2.6 : 1.4)); let s = glitch * glitch; if ((flickT -= dt) < 0) { flickT = 0.04 + Math.random() * 0.22; flick = Math.random(); }
   if (state === 'play' || state === 'pause') { const g = flight.signal; if (g > 0) s = Math.max(s, g * g * 0.5 + (flick < g * 0.75 ? 0.25 + g * 0.5 : 0)); if (flight.state === 'tumble') s = Math.max(s, 0.16 + 0.25 * flick, clamp((flight.stateT - TUMBLE + 0.1) / 0.1, 0, 1)); if (flight.state === 'lost') s = 1; }
-  L.fpv = fpv; L.blur = fpv > 0.9 ? 0.8 : 0.6; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = clamp(s, 0, 1); stage.lens(L);
+  L.fpv = fpv; L.blur = fpv > 0.9 ? 0.6 : 0.5; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = clamp(s, 0, 1); stage.lens(L);
 }
 function look() { const c = stage.camera; c.position.set(eye.p[0], eye.p[1], eye.p[2]); c.quaternion.set(eye.q[0], eye.q[1], eye.q[2], eye.q[3]); if (Math.abs(c.fov - eye.fov) > 0.01) { c.fov = eye.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(); }
 function draw(dt) {
@@ -111,7 +113,7 @@ function draw(dt) {
   if (on) hud.update(dt, flight, gate, S.view === 'fpv'); sound.frame(dt, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', L.static, state === 'pause' ? 0 : 1);
 }
 
-addEventListener('resize', () => { if (!stage) return; stage.resize(innerWidth, innerHeight); hud.resize(); dirty = 24; });
+addEventListener('resize', () => { if (!stage) return; fit(); hud.resize(); dirty = 24; });
 addEventListener('pointerdown', () => { clicked = true; if (sound) sound.unlock(); }); addEventListener('keydown', () => { if (sound) sound.unlock(); });
 addEventListener('blur', () => { if (state === 'play' && !Q.has('auto') && !GAME.bot) pause(); }); addEventListener('gamepaddisconnected', e => Input.forget(e.gamepad.index)); document.addEventListener('visibilitychange', () => { last = performance.now(); });
 

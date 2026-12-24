@@ -14,7 +14,7 @@ vec3 old(vec2 u) {      // Catmull-Rom in five reads: keeps the past sharp howev
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy), hi = ivec2(uRes.xy) - 1; vec3 s = vec3(0.), m1 = vec3(0.), m2 = vec3(0.); float w = 0., z = 1.; ivec2 zp = px; vec4 me = texelFetch(tCol, px, 0);
   for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { ivec2 q = clamp(px + ivec2(x, y), ivec2(0), hi); vec3 c = Y(sq(texelFetch(tCol, q, 0).rgb)); vec2 d = vec2(x, y) - uJit.xy; float k = exp(-2.1 * dot(d, d)); s += c * k; w += k; m1 += c; m2 += c * c; if ((x + y & 1) == 0) { float t = texelFetch(tDepth, q, 0).r; if (t < z) { z = t; zp = q; } } }
-  s /= w; m1 /= 9.; vec3 sd = sqrt(max(m2 / 9. - m1 * m1, 0.)); vec2 u = vUV, vel = vec2(0.); vec3 p = worldAt((vec2(zp) + .5) * uRes.zw, z); if (me.a > .5) { vec4 a = uVPn * vec4(p, 1.), b = uPrevVP * vec4(p, 1.); vel = (a.xy / a.w - b.xy / b.w) * .5; u -= vel; }
+  s /= w; m1 /= 9.; vec3 sd = sqrt(max(m2 / 9. - m1 * m1, 0.)); vec2 u = vUV, vel = vec2(0.); vec3 p = worldAt((vec2(zp) + .5) * uRes.zw, z); if (texelFetch(tCol, zp, 0).a > .5) { vec4 a = uVPn * vec4(p, 1.), b = uPrevVP * vec4(p, 1.); vel = (a.xy / a.w - b.xy / b.w) * .5; u -= vel; }
   if (uJit.z > .5 || u.x < 0. || u.y < 0. || u.x > 1. || u.y > 1.) { o = vec4(un(R(s)), me.a); return; }
   vec3 h = Y(sq(old(u))), g = sd * 1.15 + .0006, d = h - m1, k = abs(d) / g; float far = max(k.x, max(k.y, k.z)); if (far > 1.) h = m1 + d / far;
   float v = length(vel * uRes.xy), a = mix(.065, .14, min(v / 24., 1.)); a = mix(a, a * .55, min(1., sd.x / (m1.x + .02) * .6) * (1. - min(v, 1.)));      // where detail is finer than pixels, look longer
@@ -31,7 +31,8 @@ void main() {
   ivec2 px = ivec2(gl_FragCoord.xy), hi = ivec2(uRes.xy * .5) - 1; float z = texelFetch(tLin, px, 0).r, j = ignT(gl_FragCoord.xy), a0 = j * 6.283, zn = z; ivec2 q = px;      // near things smear over what is behind them: look round for one
   for (int i = 0; i < 4; i++) { float a = a0 + float(i) * 1.5708; ivec2 k = clamp(px + ivec2(vec2(cos(a), sin(a)) * 7.), ivec2(0), hi); float t = texelFetch(tLin, k, 0).r; if (t < zn) { zn = t; q = k; } }
   vec2 v = speedAt(along(vUV, z)); if (zn < z * .93) { vec2 w = speedAt(along((vec2(q) + .5) * uRes.zw * 2., zn)); if (dot(w, w) > dot(v, v)) v = mix(v, w, .55); }
-  v *= uShut.x; float l = length(v * uRes.xy); if (l < 3.) { o = vec4(0., 0., 0., l / 32.); return; } v *= min(1., 96. / l); vec3 s = vec3(0.); float w = 0.;
+  v *= uShut.x; float l = length(v * uRes.xy); if (l < 3.) { o = vec4(textureLod(tCol, vUV * uUV.xy, 0.).rgb, l / 32.); return; }      // the colour too: this is read smoothly, and black next to a long smear leaves a dark outline
+  v *= min(1., 96. / l); vec3 s = vec3(0.); float w = 0.;
   for (int i = 0; i < 9; i++) { vec2 u = vUV + v * ((float(i) + j) / 9. - .5); vec4 t = textureLod(tCol, clamp(u, uRes.zw * 2., 1. - uRes.zw * 2.) * uUV.xy, 0.); float k = step(.5, t.a) + .001; s += t.rgb * k; w += k; } o = vec4(s / w, min(l / 32., 1.));
 }`;
 export const blurFS = FRAME + TOOLS + SPEED + /* glsl */`
@@ -64,7 +65,7 @@ vec3 agx(vec3 c) {      // Troy Sobotka's AgX, in Benjamin Wrensch's small fit: 
 vec3 look(vec3 c) {
   c = max(mat3(1.19687900512017, -.0528968517574562, -.0529716355144438, -.0980208811401368, 1.15190312990417, -.0980434501171241, -.0990297440797205, -.0989611768448433, 1.15107367264116) * c, 0.); float l = lum(c);
   c = pow(c, vec3(uLook.z)) * 1.06; c = mix(vec3(lum(c)), c, uLook.w);
-  float g = max(0., c.g - max(c.r, c.b)); c.g -= g * .34; c.r += g * .10;      // rainforest green is olive: pull pure green back
+  float g = max(0., c.g - max(c.r, c.b)); c.g -= g * .30; c.r += g * .04;      // rainforest green is olive: pull pure green back
   return c + mix(vec3(-.004, .006, .010), vec3(.012, .004, -.012), smoothstep(.1, .8, l)) * smoothstep(0., .15, l);      // cool shadows, warm lights
 }
 vec2 src(vec2 q, float k) { float r = dot(q, q); return q * vec2(1., 1. / uOut.z) * (1. + uLens.x * r) / (1. + uLens.x) / uLens.y * (1. + k * r) * .5 + .5; }
