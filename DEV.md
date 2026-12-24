@@ -184,6 +184,9 @@ Built 2026-12-24. The same river with masts to light, a link that breaks up, a p
 - `view.html?river=1&k=12` with `--do "MAST(1, back, side, up)"` takes a picture at a mast or camp; `LIT = false` before it lets the lamp blink.
 
 ## Pictures and timing
+**How sharp the picture is drawn** (`govern` in js/render/stage.js, `GpuClock` in js/render/gl.js; found 2026-12-24): `stats.gpuMs` counts the time the card waits for the processor to send plants and ground. At a small picture that is most of it: it read 13 to 14 ms at 60% size with the card 42% busy (`nvidia-smi`), so the picture stayed soft for good, in Cruise after about 3 km. Renewing buffers and textures changed nothing. So the frame is timed in two parts, and the first counts for at most 0.8 of the second (`px`) as long as no frames come late. Since then 90 to 100% over 6 km of river at 60 fps, 97 to 100% in the dogfight, with the card at 85 °C.
+`WAY='journey'` before `KM` in tools/fly-river.js flies the journey: 9.5 km past the first camp on 2026-12-24, 60 fps, one frame over 25 ms.
+
 A fight, in pictures: `index.html?q=high` with `--do "GAME.start('fight'),GAME.robot(6,true),GAME.run(8)" /abs/a.png` (a robot flies you round the easy way and shoots when it can; `GAME.run(s)` flies on s seconds and draws).
 `node tools/test-grow.mjs [--seed n]` (the jungle: triangles, gaps, clear routes, light on the ground) and `node tools/test-fly.mjs` (physics, a robot round the loop, crashes, water, ten minutes of random sticks). Seeds 1 and 11 each fail one check of the first; 7 is the game's.
 `node tools/test-river.mjs [--long] [--far 10]` (the river as it grows: joints, gaps, sight, solids, memory; under a minute, 4 minutes, 6 minutes) and `node --expose-gc tools/test-cruise.mjs [--long]` (a robot up it, 2 or 10 km at two speeds).

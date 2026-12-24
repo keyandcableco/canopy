@@ -39,7 +39,7 @@ export class Stage {
     const g = this.g = new Gfx(r.getContext()), gl = this.gl = g.gl; this.clock = new GpuClock(g);
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(77.6, 16 / 9, .05, 700); this.camera.position.set(0, 3, 0); this.look = { ...LOOK };
     this.uFrame = g.ubo('Frame', FRAME_VEC4 * 16); this.frame = new Float32Array(FRAME_VEC4 * 4); this.forest = this.round = new Forest(g, HALF); this.roll = this.river = null; this.O = [0, 0]; this.guestCam = new THREE.PerspectiveCamera(); this.guestCam.matrixAutoUpdate = false; this.guestCam.matrixWorldAutoUpdate = false;
-    this.fx = { fpv: 1, blur: 1, noise: 1, static: 0, snow: 0 }; this.stats = { gpuMs: 0, cpuMs: 0, tris: 0, calls: 0, scale: 1 }; this.auto = true; this.scale = 1; this.n = 0; this.world = null; this.guests = [];
+    this.fx = { fpv: 1, blur: 1, noise: 1, static: 0, snow: 0 }; this.stats = { gpuMs: 0, cpuMs: 0, tris: 0, calls: 0, scale: 1 }; this.auto = true; this.late = 0; this.scale = 1; this.n = 0; this.world = null; this.guests = [];
     this.vp = new THREE.Matrix4(); this.vpn = new THREE.Matrix4(); this.prev = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.proj = new THREE.Matrix4(); this.eye = [0, 0, 0]; this.eye0 = [0, 0, 0]; this.jit = [0, 0]; this.v3 = new THREE.Vector3(); this.seedN = 0;
     this.flashes = new Flashes(); this.sparks = new Sparks(g, quality); this.fence = new Fence(g); this.shock = [0, 0, 0, 0];      // what a fight adds: js/fight/fx.js fills them
     this.mover = { now: new THREE.Matrix4(), was: new THREE.Matrix4(), by: new THREE.Matrix4(), t: new THREE.Matrix4() };      // the one guest that moves by itself (material `moves`): where it is and was
@@ -136,12 +136,12 @@ export class Stage {
   }
 
   render(dt = 0, t = 0) {
-    const t0 = performance.now(), { g, gl, t: T, f: B, p, clock, sun: S, assets: A, fx, look: L } = this; if (!this.world || this.busy) return; clock.poll(); if (clock.ms) this.stats.gpuMs = +clock.ms.toFixed(2); this.govern(); const fresh = this.fresh, q = QUALITY[this.quality]; this.writeFrame(dt, t); const w = this.rw, h = this.rh, n = this.n;
+    const t0 = performance.now(), { g, gl, t: T, f: B, p, clock, sun: S, assets: A, fx, look: L } = this; if (!this.world || this.busy) return; clock.poll(); if (clock.ms) this.stats.gpuMs = +clock.ms.toFixed(2); this.govern(dt); const fresh = this.fresh, q = QUALITY[this.quality]; this.writeFrame(dt, t); const w = this.rw, h = this.rh, n = this.n;
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.colorMask(true, true, true, true); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.CULL_FACE); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    if (!clock.each) clock.start('frame'); if (this.river) this.tend();
+    if (!clock.each) clock.start('shapes'); if (this.river) this.tend();
     g.bind(B.gbuf, w, h); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.forest.draw(this.eye, this.vpn.elements, this.reach, clock);
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
-    clock.mark('ao'); g.bind(B.lin, w / 2, h / 2); g.use(p.lin); g.tex('tDepth', T.depth); g.full(); g.bind(B.ao, w / 2, h / 2); g.use(p.ao); g.tex('tLin', T.lin); g.tex('tNrm', T.nrm); g.full(); g.bind(B.ao2, w / 2, h / 2); g.use(p.aoBlur); g.tex('tLin', T.lin); g.tex('tAO', T.ao); g.full();
+    clock.half(); clock.mark('ao'); g.bind(B.lin, w / 2, h / 2); g.use(p.lin); g.tex('tDepth', T.depth); g.full(); g.bind(B.ao, w / 2, h / 2); g.use(p.ao); g.tex('tLin', T.lin); g.tex('tNrm', T.nrm); g.full(); g.bind(B.ao2, w / 2, h / 2); g.use(p.aoBlur); g.tex('tLin', T.lin); g.tex('tAO', T.ao); g.full();
     clock.mark('mist'); const c = n & 1; g.bind(B.air[2], w / 4, h / 4); g.use(p.march); g.tex('tLin', T.lin); g.tex('tNoise', A.noise); S.bindLight(A.env); g.full();
     g.use(p.airBlur); g.bind(B.air[3], w / 4, h / 4); g.tex('tAir', T.air[2]); g.tex('tOld', T.air[1 - c]); g.f2('uDir', 1, 0); g.f1('uKeep', 0); g.full(); g.bind(B.air[c], w / 4, h / 4); g.tex('tAir', T.air[3]); g.f2('uDir', 0, 1); g.f1('uKeep', fresh ? 0 : .86); g.full(); const air = T.air[c];
     clock.mark('light'); g.bind(B.hdr, w, h); g.use(p.light); g.tex('tAlb', T.alb); g.tex('tNrm', T.nrm); g.tex('tDepth', T.depth); g.tex('tAO', T.ao2); g.tex('tAir', air); g.tex('tPrev', T.hist[1 - c]); g.tex('tNoise', A.noise); S.bindLight(A.env); g.full();
@@ -158,8 +158,9 @@ export class Stage {
     clock.mark('lens'); g.bind(null, this.w, this.h); g.use(p.lens); g.tex('tCol', T.blur); g.tex('tGlow', T.glowUp[0]); g.tex('tWide', T.glowUp[3]); g.tex('tEV', T.ev[c]); g.tex('tNoise', A.noise); g.f4('uLens', this.barrel(), this.over, fx.noise, fx.static); g.f4('uLook', fx.fpv, t % 97 + .017, L.contrast, L.colour); g.f4('uOut', this.w, this.h, this.h / this.w, fx.snow); g.full();
     clock.stop(); this.n++; this.fresh = false; const st = this.stats, F = this.forest; st.tris = Math.round(F.tris); st.calls = F.calls; st.cpuMs = st.cpuMs ? st.cpuMs + (performance.now() - t0 - st.cpuMs) * .1 : performance.now() - t0;
   }
-  // safety net: if the card can't keep up draw fewer pixels, slowly and never in steps you'd see
-  govern() { const c = this.clock, q = QUALITY[this.quality]; if (!this.auto || c.each || !c.ms || ++this.seedN % 12) return; if (c.ms > q.target * 1.07) this.setScale(this.scale * .97); else if (c.ms < q.target * .86 && this.scale < 1) this.setScale(this.scale * 1.02); }
+  // safety net: if the card can't keep up draw fewer pixels, slowly and never in steps you'd see. The shapes are not much over 0.7 of the pixels' time; what is read beyond that is the card waiting for
+  // the processor, which fewer pixels do not mend. So the whole reading is only believed while frames really come late (late: how many did in the last 20 seconds or so)
+  govern(dt) { const c = this.clock, q = QUALITY[this.quality]; this.late = Math.min(1, this.late * Math.exp(-dt / 20) + (dt > .025 ? .34 : 0)); if (!this.auto || c.each || !c.ms || ++this.seedN % 12) return; const ms = this.late > .5 ? c.ms : Math.min(c.ms, c.px * 1.8); if (ms > q.target * 1.07) this.setScale(this.scale * .97); else if (ms < q.target * .86 && this.scale < 1) this.setScale(this.scale * 1.02); }
 
   moveBy() { this.gl.uniformMatrix4fv(this.g.P.u.uMove, false, this.mover.by.elements); }
   drawFlashes() {

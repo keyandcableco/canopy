@@ -61,17 +61,19 @@ export class Gfx {
   drop(...list) { const gl = this.gl; for (const t of list) if (t) { if (t.cols) gl.deleteFramebuffer(t.id); else if (t.target) gl.deleteTexture(t.id); else gl.deleteBuffer(t.id); } }
 }
 
-// GPU time without stopping the pipe: one timer query at a time, answers read some frames later. With `each` on, every named pass is timed by itself.
+// GPU time without stopping the pipe: one timer query at a time, answers read some frames later. A frame is timed in two parts: 'shapes' (sending pieces, trunks, plants, ground) and 'pixels'
+// (all that is done to the whole picture); ms is both, px the second. The first also counts the time the card waits for the processor to send the next plants. With `each` on, every named pass is timed by itself.
 export class GpuClock {
-  constructor(g) { this.g = g; this.free = []; this.open = []; this.sum = {}; this.each = false; this.ms = 0; this.live = null; }
+  constructor(g) { this.g = g; this.free = []; this.open = []; this.sum = {}; this.each = false; this.ms = this.px = this.shapes = 0; this.live = null; }
   start(name) { const { gl, timer } = this.g; if (!timer || this.live) return; const q = this.free.pop() || { q: gl.createQuery(), name: '' }; q.name = name; gl.beginQuery(timer.TIME_ELAPSED_EXT, q.q); this.live = q; }
   stop() { const { gl, timer } = this.g; if (!this.live) return; gl.endQuery(timer.TIME_ELAPSED_EXT); this.open.push(this.live); this.live = null; }
   mark(name) { if (this.each) { this.stop(); this.start(name); } }
+  half() { if (!this.each) { this.stop(); this.start('pixels'); } }
   poll() {
     const { gl, timer } = this.g; if (!timer) return; const bad = gl.getParameter(timer.GPU_DISJOINT_EXT);
     while (this.open.length && gl.getQueryParameter(this.open[0].q, gl.QUERY_RESULT_AVAILABLE)) {
       const q = this.open.shift(), ms = gl.getQueryParameter(q.q, gl.QUERY_RESULT) / 1e6; this.free.push(q); if (bad) continue;
-      if (q.name === 'frame') { this.last = ms; this.ms = this.ms ? this.ms + (ms - this.ms) * 0.1 : ms; } else { const s = this.sum[q.name] || (this.sum[q.name] = [0, 0]); s[0] += ms; s[1]++; }
+      if (q.name === 'shapes') this.shapes += (ms - this.shapes) * (this.shapes ? 0.1 : 1); else if (q.name === 'pixels') { this.px += (ms - this.px) * (this.px ? 0.1 : 1); this.ms = this.shapes + this.px; } else { const s = this.sum[q.name] || (this.sum[q.name] = [0, 0]); s[0] += ms; s[1]++; }
     }
   }
 }
