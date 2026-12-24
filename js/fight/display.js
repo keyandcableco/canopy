@@ -41,7 +41,7 @@ export class Display {
       case 'count': this.tell(String(e.n), e.n === 3 ? this.name + '   FIRST TO ' + F.goal : '', 1.1); break;
       case 'go': this.tell('FIGHT', '', 0.9, AMBER); break;
       case 'hurt': if (me) { this.hitT = 0.5; for (let i = 0; i < 3; i++) this.from[i] = e.by.p[i]; this.flashT = 0.6; this.part = e.part === 'prop' ? F.me.hurtProp : e.part === 'video' ? 4 : e.part === 'battery' ? 5 : e.part === 'gun' ? 6 : -1; } else this.markT = 0.14; break;
-      case 'launch': if (!me) this.tell('MISSILE', 'SHAKE IT OFF IN A WINDOW', 1.5, RED); break;
+      case 'launch': if (!me) this.tell('MISSILE', (this.taught = (this.taught || 0) + 1) < 4 ? 'SHAKE IT OFF IN A WINDOW' : '', 0.9, RED); break;      // short: the way out is behind these words
       case 'shaken': if (me) this.tell('SHAKEN', '', 1.6, AMBER); else this.tell('', 'IT SHOOK YOUR MISSILE OFF', 1.5); this.shookT = F.t; break;
       case 'boom': if (e.why === 'window' || F.state === 'over') break; if (me) { if (e.why !== 'hit' && !e.m.rocket) this.tell('', e.why === 'wood' ? 'YOUR MISSILE HIT A TREE' : 'YOUR MISSILE RAN OUT', 1.3); } else if (e.why !== 'hit' && !F.me.out) this.tell('CLEAR', e.why === 'wood' ? 'IT HIT A TREE' : 'IT RAN OUT', 1.4); break;
       case 'supply': if (me && e.got.length) { const s = e.got.length > 2 ? e.got.filter(x => x !== 'cool') : e.got, sub = s.slice(0, 2).map(x => GOT[x]).join('   '); if (this.shookT === F.t) this.tell('SHAKEN', sub, 1.8, AMBER); else this.tell('', sub, 1.5); } break;
