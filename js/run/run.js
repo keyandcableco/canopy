@@ -23,7 +23,7 @@ export const runner = (R, o = {}) => new Flight(R, { spec: { ...CRAFT.spec, fc: 
 
 export class Run {
   constructor(R, flight, best = null) { this.R = R; this.f = flight; this.best = best; this.on = {}; this.path = []; this.clear(); }
-  clear() { this.dist = this.t = this.passed = this.missed = this.row = this.wrong = 0; this.lead = TUNE.lead; this.front = -TUNE.lead; this.next = this.after = null; this.ahead = null; this.snow = 0; this.over = null; this.warned = this.beaten = false; this.path.length = 0; this.had = new Set(); this.changed = -1; this.tick = 0; }
+  clear() { this.dist = this.t = this.passed = this.touched = this.missed = this.row = this.wrong = 0; this.lead = TUNE.lead; this.front = -TUNE.lead; this.next = this.after = null; this.ahead = null; this.snow = 0; this.over = null; this.warned = this.beaten = false; this.path.length = 0; this.had = new Set(); this.changed = -1; this.tick = 0; }
   begin() { const { R, f } = this, a = R.stand(-9); f.home = { ...a, t: 0 }; f.start(); this.clear(); this.z0 = a.p[2]; this.look(); return this; }
   get tune() { return TUNE; }
   at(p) { return this.z0 - p[2]; }                          // metres out
@@ -35,7 +35,7 @@ export class Run {
   // through a gap (js/fly/flight.js tells). Only the first time counts
   threaded(w) { if (this.over || this.had.has(w.id)) return false; this.done(w); this.passed++; this.row++; this.wrong = 0; this.front -= TUNE.hold; this.on.gap?.(w, this.row); return true; }
   // through it, but not cleanly: nothing gained and nothing lost
-  brushed(w) { if (this.over || this.had.has(w.id)) return false; this.done(w); this.passed++; this.row = this.wrong = 0; this.on.brush?.(w); return true; }
+  brushed(w) { if (this.over || this.had.has(w.id)) return false; this.done(w); this.touched++; this.row = this.wrong = 0; this.on.brush?.(w); return true; }
   step(dt) {
     const { f, R } = this, p = f.quad.p; if (this.over) return; if (R.changed !== this.changed) this.look(); if (f.state === 'tumble' || f.state === 'lost') { this.finish(f.why); return; } if (f.state !== 'fly') return;
     this.t += dt; const m = this.at(p); if (m > this.dist) this.dist = m; if ((this.tick -= dt) <= 0) { this.tick += TUNE.tick; this.path.push(Math.round(p[0] * 100), Math.round(p[1] * 100), Math.round(p[2] * 100)); }
@@ -46,7 +46,7 @@ export class Run {
     const b = this.best; if (b) { const o = this.ghost(G); this.ahead = o ? this.at(G) - m : null; if (!this.beaten && this.dist > b.dist) { this.beaten = true; this.on.past?.(); } }
     if (this.lead <= 0) this.finish('storm');
   }
-  finish(why) { const best = !this.best || this.dist > this.best.dist; this.over = { why, dist: this.dist, secs: this.t, passed: this.passed, missed: this.missed, best, was: this.best ? this.best.dist : 0 }; this.f.stay = true; if (why === 'storm') { this.snow = 1; this.f.crash('range'); this.f.stay = true; } this.on.over?.(this.over); }
+  finish(why) { const best = !this.best || this.dist > this.best.dist; this.over = { why, dist: this.dist, secs: this.t, passed: this.passed, touched: this.touched, missed: this.missed, best, was: this.best ? this.best.dist : 0 }; this.f.stay = true; if (why === 'storm') { this.snow = 1; this.f.crash('range'); this.f.stay = true; } this.on.over?.(this.over); }
   // what is kept of a run, small enough for the browser's drawer: the path as steps in centimetres
   keep() { const P = this.path, o = []; for (let i = 0; i < P.length; i++) o.push(i < 3 ? P[i] : P[i] - P[i - 3]); return { dist: +this.dist.toFixed(1), secs: +this.t.toFixed(1), path: o }; }
   // where the best run was at this moment, into o. False once it had ended

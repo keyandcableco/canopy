@@ -90,9 +90,9 @@ export class Ace {
     if (this.calm <= 0 && this.mood !== 'evade' && (hit || this.chased > 0.35 + this.level.react) && !(this.mood === 'window' && this.slim)) { this.chased = 0; if (this.rnd() < (hit ? 0.4 + 0.6 * T.wary : T.wary)) { this.set('evade', 1.4 + this.rnd() * 1.3); this.move = T.moves[Math.floor(this.rnd() * T.moves.length)]; if (this.move === 'cover' && !this._hide(5, 17)) this.move = 'over'; if (this.move === 'brake' && (this.dist > 14 || this.facing() > -0.3)) this.move = 'break'; if (this.move === 'over' && this.dist > 17) this.move = 'break'; if (this.move === 'cover') this.left += 1.5; this.sprint = 1.6; return; } this.calm = 1; }
     if (this.mood === 'evade') { if (this.left < 0) { this.calm = T.calm * (0.7 + 0.6 * this.rnd()); if (T.heals && me.hull < 60 && this.rnd() < T.heals && this._pickWindow(false)) this.mood = 'window', this.left = 7, this.since = 0; else this._next(); } return; }
     // the fight must not fall apart
-    if (this.unseen > T.show && this.mood !== 'show' && this.mood !== 'close') this.set('show', 5); if (this.unseen > T.show + 6 && this.mood === 'show') this.set('close', 8);      // you face a rock, and what is in front of you is behind it: come round
+    const lost = this.unseen > T.show + 6; if (this.unseen > T.show && this.mood !== 'show' && this.mood !== 'close') this.set('show', 5); if (lost && this.mood === 'show') this.set('close', 8);      // you face a rock, and what is in front of you is behind it: come round, all the way until you see it
     if ((this.gone > 2.4 || this.dist > 36) && this.mood !== 'close' && this.mood !== 'show') this.set('close', 8);
-    if (this.mood === 'close' && this.K.sees && this.dist < 24 || this.mood === 'show' && this.unseen <= 0 && this.since > 1) { this._next(); return; }
+    if (this.mood === 'close' && this.K.sees && this.dist < 24 && !lost || this.mood === 'show' && this.unseen <= 0 && this.since > 1) { this._next(); return; }
     if (this.left < 0 || this.mood === 'stalk' && this.shotN >= T.bursts && this.pull <= 0) this._next();
   }
   // -1 you are right behind it, 1 right ahead

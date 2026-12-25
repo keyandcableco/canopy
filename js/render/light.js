@@ -81,12 +81,17 @@ void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); float z = texelFetch(tDepth, px, 0).r, jit = ignT(gl_FragCoord.xy); vec3 p = worldAt(vUV, z), eye = uCam.xyz, c;
 #ifdef HIGH
   if (z >= 1.) {      // the sky; and below the horizon, where between two crowns nothing was drawn: the dim floor of the forest
-    vec3 d = normalize(p - eye); if (d.y < 0. && eye.y > 24.) { vec3 q = eye + d * min(6000., eye.y / max(-d.y, .001)); float T = exp(-airDepth(eye, q)); o = vec4(min(mix(air(vUV, 8000.), uSkyE.rgb * vec3(.030, .040, .022), T), vec3(200.)), 1.); return; }
-    float T = exp(-airDepth(eye, eye + d * min(8000., 900. / max(d.y, .01)))); c = mix(skyColour(d), wideSky(d), uFar.z); o = vec4(min(c * T + air(vUV, 8000.) * (1. - T), vec3(200.)), 1.); return; }
+    vec3 d = normalize(p - eye); if (d.y < 0. && eye.y > 24.) { vec3 q = eye + d * min(6000., eye.y / max(-d.y, .001)); float T = exp(-airDepth(eye, q)) * uFar.z; o = vec4(min(mix(air(vUV, 8000.), uSkyE.rgb * vec3(.030, .040, .022), T), vec3(200.)), 1.); return; }
+    float T = exp(-airDepth(eye, eye + d * mix(400., min(8000., 900. / max(d.y, .01)), uFar.z))) * mix(smoothstep(-.02, .06, d.y), 1., uFar.z); c = mix(skyColour(d), wideSky(d), uFar.z);      // at uFar.z 0 to the last digit what it is without HIGH
+    o = vec4(min(c * T + air(vUV, 8000.) * (1. - T), vec3(200.)), 1.); return; }
 #endif
   if (z >= 1.) { vec3 d = normalize(p - eye); float T = exp(-airDepth(eye, eye + d * 400.)); vec3 a = air(vUV, 400.); c = skyColour(d) * T * smoothstep(-.02, .06, d.y) + a * (1. - T * smoothstep(-.02, .06, d.y)); o = vec4(c, 1.); return; }
   if (p.y < uUV.z && eye.y > uUV.z) { vec3 w = mix(eye, p, (eye.y - uUV.z) / (eye.y - p.y)); c = water(w, p, vUV, jit); p = w; } else c = surface(px, p, vUV, jit);
-  o = vec4(min(mist(c, p, air(vUV, distance(p, eye))), vec3(200.)), 1.);
+  c = mist(c, p, air(vUV, distance(p, eye)));
+#ifdef HIGH
+  if (uFar.z < .3 && texelFetch(tNrm, px, 0).z < .11) { vec3 d = normalize(p - eye); float T = exp(-airDepth(eye, eye + d * 400.)) * smoothstep(-.02, .06, d.y); c = mix(skyColour(d) * T + air(vUV, 8000.) * (1. - T), c, uFar.z / .3); }      // the far forest comes out of the mist that was there
+#endif
+  o = vec4(min(c, vec3(200.)), 1.);
 }`;
 
 // ---- guests: what the fly part adds to stage.scene. The same light and mist, drawn forward by three.js.

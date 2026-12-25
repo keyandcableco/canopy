@@ -21,7 +21,7 @@ function story(F) {
 // how a run ended (js/run/run.js, what finish() tells)
 const ENDS = { storm: 'The storm caught you', hit: 'You hit the wood', down: 'You came down', water: 'You went into the water', empty: 'The pack ran out' }, far = m => Math.floor(m).toLocaleString('en-US') + ' m';
 function tale(o) {
-  const s = Math.round(o.secs), m = Math.floor(s / 60), time = m ? some(m, 'minute') + (s % 60 ? ' and ' + some(s % 60, 'second') : '') : some(s, 'second'), all = o.passed + o.missed;
+  const s = Math.round(o.secs), m = Math.floor(s / 60), time = m ? some(m, 'minute') + (s % 60 ? ' and ' + some(s % 60, 'second') : '') : some(s, 'second'), all = o.passed + o.touched + o.missed;
   return `${ENDS[o.why] || ENDS.hit} after ${time}. ${all ? `${cap(word(o.passed))} of ${word(all)} gaps threaded. ` : ''}${!o.was ? 'That is the distance to beat, and its ghost flies with you from now on.' : o.best ? `${far(o.dist - o.was)} further than your best so far.` : `Your best here is ${far(o.was)}.`}`;
 }
 

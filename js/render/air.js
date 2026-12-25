@@ -36,7 +36,7 @@ void main() {
   }
   if (len > D) { vec3 p = eye + d * min(D * 1.4, len);
 #ifdef HIGH
-    float e = min(len, 900. / max(d.y, .01)), a = 1. - exp(-airDepth(eye + d * D, eye + d * e)), op = max(skyOpen(p), smoothstep(.0, .5, d.y)); L += T * a * mix(uSkyE.rgb * cool * (mistLight(op) + .11) + uSunE.rgb * uSunE.w * ph * .22, horizon(d), smoothstep(90., 420., e) * uFar.z); T *= 1. - a; }
+    float e = min(len, mix(300., 900. / max(d.y, .01), uFar.z)), a = 1. - exp(-airDepth(eye + d * D, eye + d * e)), op = max(skyOpen(p), smoothstep(.0, .5, d.y)); L += T * a * mix(uSkyE.rgb * cool * (mistLight(op) + .11) + uSunE.rgb * uSunE.w * ph * .22, horizon(d), smoothstep(90., 420., e) * uFar.z); T *= 1. - a; }
   o = vec4(L / max(1. - T, 1e-4), min(len, 8000.));
 #else
     float a = 1. - exp(-airDepth(eye + d * D, eye + d * min(len, 300.))), op = max(skyOpen(fold(p)), smoothstep(.0, .5, d.y)); L += T * a * (uSkyE.rgb * cool * (mistLight(op) + .11) + uSunE.rgb * uSunE.w * ph * .22); T *= 1. - a; }

@@ -10,7 +10,7 @@ import { Wide } from '../grow/wide.js';
 import { LONG } from './rolling.js';
 import { ROW } from './pack.js';
 
-const NEAR = [160, 8], BROAD = [256, 40];          // the land in two sheets that wrap round: points to a side, metres between them. Both sizes are whole numbers of 256 m, the step in which the origin moves
+const NEAR = [160, 8], BROAD = [320, 40];          // the land in two sheets that wrap round: points to a side, metres between them. Both sizes are whole numbers of 256 m, the step in which the origin moves
 const STEPS = [4, 8, 16, 40], N = 256, Q = 32;          // the blanket: squares round the eye, each with N x N meshes so many metres wide, drawn in blocks of Q
 const V = 8, SIDE = 160, KINDS = 4;          // the pictures: V x V sides of KINDS trees, SIDE pixels each
 const STRIPS = 9, COMING = 1.2, MOST = 6000;          // crowns are kept for so many pieces before and behind; seconds in which a real one takes the place of a guess
@@ -56,7 +56,7 @@ const farVS = FRAME + HEIGHTS + /* glsl */`uniform vec4 uL, uHole; out vec3 vP; 
 void main() {
   vec2 x = uL.xy + vec2(gl_VertexID % ${N + 1}, gl_VertexID / ${N + 1}) * uL.z, r = abs(x - uCam.xz), g; float q = clamp((max(r.x, r.y) - 520.) / 90., 0., 1.), d = length(r), h, e = 6.; vec4 n = q < 1. ? nearAt(x) : vec4(0., 999., 1., 0.); const vec2 k = vec2(${BROAD[1]}., 0.), l = vec2(${NEAR[1]}., 0.);
   h = broadAt(x); g = vec2(broadAt(x + k.xy) - broadAt(x - k.xy), broadAt(x + k.yx) - broadAt(x - k.yx)) / ${2 * BROAD[1]}.; if (q < 1.) { h = mix(n.r, h, q); g = mix(vec2(nearAt(x + l.xy).r - nearAt(x - l.xy).r, nearAt(x + l.yx).r - nearAt(x - l.yx).r) / ${2 * NEAR[1]}., g, q); e = abs(n.g) - n.a; }
-  float under = 1. - smoothstep(380., 500., d), top = h + ${TALL} - 13. * under + textureLod(tTileB, x / ${TILE}., log2(uL.z * ${TEXELS / TILE}.)).b * 20. - 14.;
+  float under = 1. - smoothstep(380., 500., d), top = h + ${TALL} - 13. * under - 10. * (1. - smoothstep(150., 240., d)) + textureLod(tTileB, x / ${TILE}., log2(uL.z * ${TEXELS / TILE}.)).b * 20. - 14.;
   h = mix(-.6, mix(h, top, mix(n.b, 1., q) * mix(smoothstep(1., 9., e), 1., q)), mix(smoothstep(-1.5, 2., e), 1., q)); {      // it begins as a wall where the real trees end, so that between their trunks one looks into dark forest and not under a table
     float side = q < 1. ? abs(n.g) : 999., wall = max(smoothstep(uVolO.w - 8., uVolO.w + 12., d), smoothstep(145., 160., side)); h = mix(min(h, n.r - 3.), h, max(wall, q)); vG = vec4(g, under, wall); vec2 o = abs(x - uHole.xy); if (max(o.x, o.y) < uHole.w) h -= 9.; }
   vP = vec3(x.x, h, x.y); gl_Position = uVP * vec4(vP, 1.);
@@ -95,9 +95,11 @@ export class Far {
     const rest = () => new Promise(r => setTimeout(r, 0)); this.W = new Wide(R.C); this.strips.clear(); const k = Math.floor(-z / LONG); let t = performance.now(), n = 0; const breathe = async () => { n++; if (performance.now() - t > 12) { onProgress(Math.min(1, n / (NEAR[0] + BROAD[0] + 19))); await rest(); t = performance.now(); } };
     for (const s of [this.near, this.broad]) for (const _ of s.fill(this.W, x, z)) await breathe(); for (let j = k - STRIPS; j <= k + STRIPS; j++) { this.strip(j); await breathe(); } for (const S of this.F.slots) if (S.live) this.real(S, 0); this.stale = true;
   }
-  strip(k) { this.strips.set(k, { k, guess: this.W.crowns(k), real: null, t: 0 }); this.stale = true; }
+  strip(k) { const guess = this.W.crowns(k); this.strips.set(k, { k, guess, looks: this.looks(guess, 5), real: null, its: null, t: 0 }); this.stale = true; }
+  // which of the pictures, how it is turned and its tint: once for every crown, from its place
+  looks(l, step) { const S = this.W.C.seed, o = new Float32Array(l.length / step * 3); for (let i = 0, j = 0; i < l.length; i += step, j += 3) { const h = hash(Math.round(l[i] * 4), Math.round(l[i + 2] * 4), S); o[j] = Math.floor(h() * KINDS); o[j + 1] = h() * 6.283; o[j + 2] = h(); } return o; }
   // the piece in this slot stands: its own giants take the place of those that were guessed
-  real(S, now = this.now) { const q = this.strips.get(S.k); if (!q || q.real || !S.piece?.crowns) return; q.real = S.piece.crowns; q.t = now; this.stale = true; }
+  real(S, now = this.now) { const q = this.strips.get(S.k); if (!q || q.real || !S.piece?.crowns) return; q.real = S.piece.crowns; q.its = this.looks(q.real, 4); q.t = now; this.stale = true; }
 
   // once a frame: x, z where the eye really is. At most one row of land, or one strip of crowns
   tend(x, z, O) {
@@ -107,9 +109,9 @@ export class Far {
     for (const q of strips.values()) if (q.t && now - q.t > COMING + .3) { q.t = 0; this.stale = true; } if (this.stale) this.gather(O, now);
   }
   gather(O) {
-    const { data: D, strips, base } = this, S = this.W.C.seed; base[0] = O[0]; base[1] = O[1]; let n = 0; this.stale = false;
-    const put = (x, y, z, r, free, t) => { if (n >= MOST) return; const h = hash(Math.round(x * 4), Math.round(z * 4), S), o = n++ * 8; D[o] = x - base[0]; D[o + 1] = y; D[o + 2] = z - base[1]; D[o + 3] = r; D[o + 4] = Math.floor(h() * KINDS) + (free ? 4 : 0); D[o + 5] = h() * 6.283; D[o + 6] = h(); D[o + 7] = t; };
-    for (const { guess: G, real: R, t } of strips.values()) { for (let i = 0; i < G.length; i += 5) if (G[i + 4] || !R || t) put(G[i], G[i + 1], G[i + 2], G[i + 3], true, G[i + 4] ? 0 : -t); if (R) for (let i = 0; i < R.length; i += 4) put(R[i], R[i + 1], R[i + 2], R[i + 3], false, t); }
+    const { data: D, strips, base } = this; base[0] = O[0]; base[1] = O[1]; let n = 0; this.stale = false;
+    const put = (l, i, looks, j, free, t) => { if (n >= MOST) return; const o = n++ * 8; D[o] = l[i] - base[0]; D[o + 1] = l[i + 1]; D[o + 2] = l[i + 2] - base[1]; D[o + 3] = l[i + 3]; D[o + 4] = looks[j] + (free ? 4 : 0); D[o + 5] = looks[j + 1]; D[o + 6] = looks[j + 2]; D[o + 7] = t; };
+    for (const { guess: G, looks, real: R, its, t } of strips.values()) { for (let i = 0, j = 0; i < G.length; i += 5, j += 3) if (G[i + 4] || !R || t) put(G, i, looks, j, true, G[i + 4] ? 0 : -t); if (R) for (let i = 0, j = 0; i < R.length; i += 4, j += 3) put(R, i, its, j, false, t); }
     this.n = n; const { gl } = this; gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, this.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 8);
   }
 
@@ -148,7 +150,7 @@ export class Far {
     g.use(p.crown); g.tex('tCrownA', this.crownA); g.tex('tCrownN', this.crownN); g.f4('uShift', this.base[0] - O[0], this.base[1] - O[1], this.now, 0); gl.uniform4fv(p.crown.u.uKind, this.kind); gl.bindVertexArray(this.trees); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n);
     clock.mark('far'); g.use(p.far); g.tex('tNear', near.tex); g.tex('tBroad', broad.tex); g.tex('tTileA', this.tileA); g.tex('tTileB', this.tileB); g.tex('tNoise', noise); g.f4('uOff', w(O[0], a), w(O[1], a), w(O[0], b), w(O[1], b)); gl.bindVertexArray(this.vao); let hx = 0, hz = 0, hole = 0;
     for (const s of STEPS) {
-      const W = s * N, snap = s * Q, ox = Math.round(eye[0] / snap) * snap - W / 2, oz = Math.round(eye[2] / snap) * snap - W / 2, cut = hole ? hole - s * 2.5 : 0; g.f4('uL', ox, oz, s, 0); g.f4('uHole', hx, hz, cut, hole ? hole - s * .5 : 0); let n = 0;
+      const W = s * N, snap = s * Q, on = i => Math.round((eye[i] + O[i >> 1]) / snap) * snap - O[i >> 1] - W / 2, ox = on(0), oz = on(2), cut = hole ? hole - s * 2.5 : 0; g.f4('uL', ox, oz, s, 0); g.f4('uHole', hx, hz, cut, hole ? hole - s * .5 : 0); let n = 0;
       for (let j = 0; j < blocks; j++) for (let i = 0; i < blocks; i++) { const x0 = ox + i * snap, x1 = x0 + snap, z0 = oz + j * snap, z1 = z0 + snap; if (hole && x0 >= hx - cut && x1 <= hx + cut && z0 >= hz - cut && z1 <= hz + cut) continue; const fx = Math.max(Math.abs(x0 - eye[0]), Math.abs(x1 - eye[0])), fz = Math.max(Math.abs(z0 - eye[2]), Math.abs(z1 - eye[2])); if (fx * fx + fz * fz < 6400) continue;
         let out = false; for (let q = 0; q < 20; q += 4) if (P[q] * (P[q] > 0 ? x1 : x0) + P[q + 1] * (P[q + 1] > 0 ? 420 : -10) + P[q + 2] * (P[q + 2] > 0 ? z1 : z0) + P[q + 3] < 0) { out = true; break; } if (!out) offs[n++] = (j * blocks + i) * Q * Q * 24; }
       if (n) g.multi.multiDrawElementsWEBGL(gl.TRIANGLES, counts, 0, gl.UNSIGNED_INT, offs, 0, n); this.tris += n * Q * Q * 2; hx = ox + W / 2; hz = oz + W / 2; hole = W / 2;
