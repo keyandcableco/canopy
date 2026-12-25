@@ -1,6 +1,6 @@
 // Canopy — js/render/light.js: the sun map (drawn once, the forest stands still), the volume that says where the sun gets in, and the pass that lights every pixel once:
 // bark, ground, leaves, the stream and the sky behind it all, with the mist laid over.
-import { FRAME, FULL_VS, TOOLS, AIR, LIGHT } from './glsl.js';
+import { FRAME, FULL_VS, TOOLS, AIR, LIGHT, WIDE } from './glsl.js';
 
 export class SunMap {
   constructor(g, sun, size) { this.g = g; const gl = g.gl; this.size = Math.min(size, gl.getParameter(gl.MAX_TEXTURE_SIZE)); this.kx = sun[0] / sun[1]; this.kz = sun[2] / sun[1];
@@ -27,17 +27,39 @@ export const SKY = /* glsl */`
 vec3 skyColour(vec3 d) {      // a bright hazy morning: white towards the sun, soft blue away from it, thin torn cloud
   float up = max(d.y, 0.), s = max(dot(d, uSun.xyz), 0.); vec3 c = mix(vec3(1.02, 1.0, .94), vec3(.62, .76, .92), pow(up, .7)) * 3.2; vec2 q = d.xz / (up + .22); float cl = texture(tNoise, q * .045 + uCam.w * .0004).r * .65 + texture(tNoise, q * .13 + .3).g * .35;
   c = mix(c, vec3(1.02, 1., .96) * 4.2, smoothstep(.42, .75, cl) * .8); c += vec3(1., .86, .62) * (pow(s, 6.) * 1.1 + pow(s, 48.) * 3. + pow(s, 900.) * 60.); return c * uSkyE.rgb;
-}`;
+}
+#ifdef HIGH
+float cl(vec2 q) { return texture(tNoise, q).r * .46 + texture(tNoise, q * 2. + .17).g * .26 + texture(tNoise, q * 5. + .4).b * .17 + texture(tNoise, q * 11.).a * .11; }
+float cloudShade(vec2 x) { return mix(mix(.16, 1., smoothstep(.40, .56, cl((x + uFar.xy) * 3. / 8192. + vec2(.02, .33)))), .6, uWeather.y); }
+// the open sky: clouds with a lit and a shaded side, at night the stars
+vec3 wideSky(vec3 d) {
+  float up = max(d.y, 0.), s = max(dot(d, uSun.xyz), 0.), dry = 1. - uWeather.y; vec3 low = horizon(d) / uSkyE.rgb, w = mix(vec3(1.), sunTint(), .7), c = mix(low, mix(vec3(.42, .66, 1.05), vec3(.62, .68, .74), uWeather.y), pow(up, .55) * .95);
+  vec2 q = d.xz / (up + .10) * .055 + uCam.w * .0002; float a = cl(q), b = cl(q + uSun.xz * .012), k = smoothstep(mix(.47, .22, uWeather.y), mix(.66, .5, uWeather.y), a); vec3 cloud = mix(mix(vec3(1.02, 1.08, 1.16), vec3(.50, .54, .58), uWeather.y), mix(vec3(1.95, 1.90, 1.78) * w, vec3(.86, .90, .94), uWeather.y), clamp(.55 + (a - b) * 5., 0., 1.));
+  float night = uWeather.x; cloud *= mix(1., .5, night); if (night > .01) { vec3 g = d * 210., i = floor(g), f = g - i - .5; float h = fract(sin(dot(i, vec3(12.99, 78.23, 37.72))) * 43758.55); c += night * step(.992, h) * smoothstep(.30, .05, length(f)) * (4. + 30. * fract(h * 917.)) * vec3(.9, .95, 1.1) * smoothstep(.02, .3, up); }
+  c = mix(c, cloud, k * mix(.85, .97, uWeather.y) * smoothstep(.015, .14, up)); c += w * dry * (1. - .7 * k) * (pow(s, 6.) * .7 + pow(s, 48.) * 2.) * mix(1., .25, night); c += w * dry * smoothstep(.99988, .99994, s) * mix(60., 46., night) * (1. - .8 * k); return c * uSkyE.rgb;
+}
+#endif`;
 
-export const lightFS = FRAME + TOOLS + AIR + LIGHT + /* glsl */`
+export const lightFS = FRAME + TOOLS + AIR + LIGHT + WIDE + /* glsl */`
 in vec2 vUV; uniform sampler2D tAlb, tNrm, tDepth, tAO, tAir, tPrev, tNoise; out vec4 o;
 ${SKY}
+#ifdef HIGH
+// a crown far off (far.js): the terms of lit(), but how much sun and sky it gets is handed in
+vec3 farLit(vec3 p, vec3 n, vec3 v, vec3 alb, float ao, float vis, float d) {
+  vis *= mix(1., cloudShade(p.xz), smoothstep(160., 700., d)); float nl = dot(n, uSun.xyz); vec3 thru = pow(alb, vec3(.72)) * vec3(1.05, 1., .32) * .67; Sky s; s.open = mix(.35, 1., ao); s.dir = vec3(0., 1., 0.); s.bounce = uSunE.rgb * vec3(.105, .088, .034) * vis;
+  return uSunE.rgb * vis * (alb * max(nl, 0.) * .77 + thru * (max(-nl, 0.) * .9 + .10)) + ambient(s, n, ao) * alb * .8 + ambient(s, -n, ao) * thru * .55 + uSkyE.rgb * .018 * ao;
+}
+#endif
 vec3 air(vec2 uv, float z) {      // the marched mist, read with regard to depth
   vec2 s = uRes.xy * .25, f = uv * s - .5, b = floor(f); f -= b; vec4 c = vec4(0.); float w = 0.;
   for (int i = 0; i < 4; i++) { ivec2 k = ivec2(i & 1, i >> 1); vec4 a = texelFetch(tAir, clamp(ivec2(b) + k, ivec2(0), ivec2(s) - 1), 0); float q = (k.x == 1 ? f.x : 1. - f.x) * (k.y == 1 ? f.y : 1. - f.y) / (.02 + abs(a.a - z) / (z + 1.)); c += a * q; w += q; } return c.rgb / w;
 }
 vec3 surface(ivec2 px, vec3 p, vec2 uv, float jit) {
-  vec4 a = texelFetch(tAlb, px, 0), m = texelFetch(tNrm, px, 0); vec3 v = uCam.xyz - p; float d = length(v); int taps = uMisc.w < .5 ? 3 : d < 14. ? 9 : d < 40. ? 6 : 3;
+  vec4 a = texelFetch(tAlb, px, 0), m = texelFetch(tNrm, px, 0); vec3 v = uCam.xyz - p; float d = length(v);
+#ifdef HIGH
+  if (m.z < .11) return farLit(p, octD(m.xy), v / d, a.rgb * a.rgb, a.a, m.z * 10., d);
+#endif
+  int taps = uMisc.w < .5 ? 3 : d < 14. ? 9 : d < 40. ? 6 : 3;
   float ao = a.a * textureLod(tAO, uv * uUV.xy, 0.).r; return lit(p, octD(m.xy), v / d, a.rgb * a.rgb, ao, m.z, m.a, 0., jit, taps);
 }
 vec3 ripple(vec2 x, float t) {
@@ -57,6 +79,11 @@ vec3 water(vec3 w, vec3 p, vec2 uv, float jit) {
 }
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); float z = texelFetch(tDepth, px, 0).r, jit = ignT(gl_FragCoord.xy); vec3 p = worldAt(vUV, z), eye = uCam.xyz, c;
+#ifdef HIGH
+  if (z >= 1.) {      // the sky; and below the horizon, where between two crowns nothing was drawn: the dim floor of the forest
+    vec3 d = normalize(p - eye); if (d.y < 0. && eye.y > 24.) { vec3 q = eye + d * min(6000., eye.y / max(-d.y, .001)); float T = exp(-airDepth(eye, q)); o = vec4(min(mix(air(vUV, 8000.), uSkyE.rgb * vec3(.030, .040, .022), T), vec3(200.)), 1.); return; }
+    float T = exp(-airDepth(eye, eye + d * min(8000., 900. / max(d.y, .01)))); c = mix(skyColour(d), wideSky(d), uFar.z); o = vec4(min(c * T + air(vUV, 8000.) * (1. - T), vec3(200.)), 1.); return; }
+#endif
   if (z >= 1.) { vec3 d = normalize(p - eye); float T = exp(-airDepth(eye, eye + d * 400.)); vec3 a = air(vUV, 400.); c = skyColour(d) * T * smoothstep(-.02, .06, d.y) + a * (1. - T * smoothstep(-.02, .06, d.y)); o = vec4(c, 1.); return; }
   if (p.y < uUV.z && eye.y > uUV.z) { vec3 w = mix(eye, p, (eye.y - uUV.z) / (eye.y - p.y)); c = water(w, p, vUV, jit); p = w; } else c = surface(px, p, vUV, jit);
   o = vec4(min(mist(c, p, air(vUV, distance(p, eye))), vec3(200.)), 1.);

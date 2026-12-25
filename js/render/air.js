@@ -1,6 +1,6 @@
 // Canopy — js/render/air.js: what is between the camera and the trees: the marched mist with its sun shafts, the soft darkening where things meet, and the motes that light
 // up when they drift into the sun.
-import { FRAME, TOOLS, AIR, LIGHT } from './glsl.js';
+import { FRAME, TOOLS, AIR, LIGHT, WIDE } from './glsl.js';
 
 // view distance at half size, for the two passes below
 export const linFS = FRAME + TOOLS + /* glsl */`in vec2 vUV; uniform sampler2D tDepth; out float o; void main() { ivec2 k = ivec2(gl_FragCoord.xy) * 2; o = dot(worldAt((vec2(k) + .5) * uRes.zw, texelFetch(tDepth, k, 0).r) - uCam.xyz, uRZ.xyz); }`;
@@ -20,7 +20,7 @@ void main() { ivec2 px = ivec2(gl_FragCoord.xy), hi = ivec2(uRes.xy * .5) - 1; f
 
 // mist: walk from the eye to the first thing hit and ask at each step whether the sun gets there. Kept as the average light of the mist (not yet multiplied by how much
 // mist there is), so it can be laid over the full-size picture without bleeding at edges. a: the distance walked.
-export const marchFS = FRAME + TOOLS + AIR + LIGHT + /* glsl */`
+export const marchFS = FRAME + TOOLS + AIR + LIGHT + WIDE + /* glsl */`
 in vec2 vUV; uniform sampler2D tLin, tNoise; out vec4 o;
 float hg(float c, float g) { return (1. - g * g) / (4. * PI * pow(1. + g * g - 2. * g * c, 1.5)); }
 void main() {
@@ -34,8 +34,14 @@ void main() {
     float lit = sunRay(q), op = skyOpen(q), sn = sunny(q, 2.);
     vec3 S = uSunE.rgb * uSunE.w * (lit * ph + sn * uAir.z) + uSkyE.rgb * cool * (mistLight(op) + .075 * smoothstep(20., 85., t)); float a = 1. - exp(-den * dt); L += T * a * S; T *= 1. - a;
   }
-  if (len > D) { vec3 p = eye + d * min(D * 1.4, len); float a = 1. - exp(-airDepth(eye + d * D, eye + d * min(len, 300.))), op = max(skyOpen(fold(p)), smoothstep(.0, .5, d.y)); L += T * a * (uSkyE.rgb * cool * (mistLight(op) + .11) + uSunE.rgb * uSunE.w * ph * .22); T *= 1. - a; }
+  if (len > D) { vec3 p = eye + d * min(D * 1.4, len);
+#ifdef HIGH
+    float e = min(len, 900. / max(d.y, .01)), a = 1. - exp(-airDepth(eye + d * D, eye + d * e)), op = max(skyOpen(p), smoothstep(.0, .5, d.y)); L += T * a * mix(uSkyE.rgb * cool * (mistLight(op) + .11) + uSunE.rgb * uSunE.w * ph * .22, horizon(d), smoothstep(90., 420., e) * uFar.z); T *= 1. - a; }
+  o = vec4(L / max(1. - T, 1e-4), min(len, 8000.));
+#else
+    float a = 1. - exp(-airDepth(eye + d * D, eye + d * min(len, 300.))), op = max(skyOpen(fold(p)), smoothstep(.0, .5, d.y)); L += T * a * (uSkyE.rgb * cool * (mistLight(op) + .11) + uSunE.rgb * uSunE.w * ph * .22); T *= 1. - a; }
   o = vec4(L / max(1. - T, 1e-4), min(len, 400.));
+#endif
 }`;
 // steady it: two gentle blurs that respect depth, mixed with where the same mist was a frame ago
 export const airBlurFS = FRAME + TOOLS + /* glsl */`

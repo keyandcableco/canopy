@@ -9,10 +9,10 @@ import { stretch, share } from '../grow/places.js';
 // what each light changes in LOOK (stage.js). rain: 0..1, night: 0..1 (for the sound: who sings)
 export const LIGHTS = {
   morning: {},
-  mist: { sun: [6.5, 6.1, 5.3], sunMist: 1.5, sky: [3.4, 3.65, 3.75], fog: .040, fogH: 8, fogAll: .0042, mistSky: .27, contrast: 1.42, colour: 1.12, wind: .5 },
-  storm: { sun: [.55, .60, .66], sunMist: .6, sky: [1.55, 1.80, 2.0], leak: .50, fog: .012, fogH: 30, fogAll: .0056, mistAll: .034, mistSky: .27, key: .40, evHi: 3.2, contrast: 1.50, colour: 1.08, wind: 3.2, rain: 1, fire: .6 },
-  gold: { sun: [25, 13.2, 5.9], sunMist: 2.3, sky: [2.1, 2.0, 2.35], leak: .25, fogAll: .0025, contrast: 1.52, colour: 1.18, wind: .8 },
-  moon: { sun: [.62, .95, 1.45], sunMist: 2.6, sky: [.045, .075, .135], leak: .05, fogAll: .0027, mistAll: .045, key: .25, evHi: 4.2, contrast: 1.36, colour: .95, wind: .7, night: 1, fire: .22 }
+  mist: { sun: [6.5, 6.1, 5.3], sunMist: 1.5, sky: [3.4, 3.65, 3.75], fog: .040, fogH: 8, fogAll: .0042, haze: .0011, mistSky: .27, contrast: 1.42, colour: 1.12, wind: .5 },
+  storm: { sun: [.55, .60, .66], sunMist: .6, sky: [1.55, 1.80, 2.0], leak: .50, fog: .012, fogH: 30, fogAll: .0056, haze: .0010, mistAll: .034, mistSky: .27, key: .40, evHi: 3.2, contrast: 1.50, colour: 1.08, wind: 3.2, rain: 1, fire: .6 },
+  gold: { sun: [25, 13.2, 5.9], sunMist: 2.3, sky: [2.1, 2.0, 2.35], leak: .25, fogAll: .0025, haze: .00045, contrast: 1.52, colour: 1.18, wind: .8 },
+  moon: { sun: [.62, .95, 1.45], sunMist: 2.6, sky: [.045, .075, .135], leak: .05, fogAll: .0027, haze: .00030, mistAll: .045, key: .25, evHi: 4.2, contrast: 1.36, colour: .95, wind: .7, night: 1, fire: .22 }
 };
 export const DAY = Object.keys(LIGHTS), HOUR = 5184, SLIDE = .4;      // metres of river to one light (five of them are the way from the first camp to the last), and how much of that slides into the next
 

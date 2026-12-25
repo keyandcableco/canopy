@@ -1,7 +1,7 @@
 // Canopy — js/render/glsl.js: the shader text every pass shares: the frame's numbers, small tools, the mist, and one light for everything (bark, ground, leaves, water
 // and the guests that the fly part adds), so nothing looks pasted in.
 export const FLASHES = 6;
-export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1 + 2;      // size of the block below, in vec4
+export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1 + 2 + 2;      // size of the block below, in vec4
 export const FRAME = /* glsl */`
 layout(std140) uniform Frame {
   mat4 uVP, uVPn, uPrevVP, uInvVP;      // with TAA jitter, without, last frame's without, inverse of the first
@@ -26,6 +26,8 @@ layout(std140) uniform Frame {
   vec4 uFlash[12]; // short-lived lights (a fight): place, how far they reach | light at one metre rgb, how wide the source is
   vec4 uShock;     // a burst that shakes the leaves: centre, how far its front has got (0 = none)
   vec4 uSunIn, uVolIn;      // river only: where the sun map and the sky volume hold what belongs there: middle x, z, half size x, z (the sun map's measured where the rays meet y = 0)
+  vec4 uFar;       // river only: the render origin's true place x, z, less whole 8192 m; how much of the wide view above the trees there is (far.js); -
+  vec4 uWeather;   // night, rain, -, -
 };
 #define PI 3.14159265
 // which world is this? The big passes are compiled for one of them (ROUND or RIVER), so neither pays for the other; whoever has no such define (guests, sparks) asks the frame
@@ -59,7 +61,7 @@ float airDepth(vec3 a, vec3 b) {      // how much mist lies between two points
   float d = distance(a, b), k = uFog.y, y0 = max(a.y - uFog.z, -3.), y1 = max(b.y - uFog.z, -3.), dy = (y1 - y0) * k;
   float m = abs(dy) < .01 ? exp(-.5 * (y0 + y1) * k) : (exp(-y0 * k) - exp(-y1 * k)) / dy; return (uFog.x * m + uFog.w) * d;
 }
-float through_(vec3 p) { return exp(-airDepth(uCam.xyz, p)) * (1. - smoothstep(.6, .97, distance(uCam.xyz, p) / uVolO.w)); }      // how much of p gets through; nothing by the drawing distance
+float through_(vec3 p) { return exp(-airDepth(uCam.xyz, p)) * (1. - (1. - uFar.z) * smoothstep(.6, .97, distance(uCam.xyz, p) / uVolO.w)); }      // how much of p gets through; nothing by the drawing distance, unless one is above the trees
 vec3 mist(vec3 col, vec3 p, vec3 src) { float t = through_(p); return col * t + src * (1. - t); }
 // light of the mist from the sky: a trace under the trees, nearly as bright as the sky itself above them
 float mistLight(float op) { return uAir.x + uAir.y * op + .85 * op * op * op * op; }
@@ -142,4 +144,12 @@ vec3 lit(vec3 p, vec3 n, vec3 v, vec3 alb, float ao, float rough, float trans, f
   c += envAt(r, rough) * uSkyE.rgb * F * (so * 1.15 + .03) * clamp(pow(nv + ao, 1. + rough) - 1. + ao, 0., 1.);
   return c;
 }
+`;
+
+// above the trees (HIGH): the light of the haze where land and sky meet, and how much of the sun the clouds let through. The sun lends the horizon below it its colour
+export const WIDE = /* glsl */`
+#ifdef HIGH
+vec3 sunTint() { return uSunE.rgb / max(lum(uSunE.rgb), 1e-4); }
+vec3 horizon(vec3 d) { float s = max(dot(normalize(vec3(d.x, .12, d.z)), uSun.xyz), 0.); vec3 w = mix(vec3(1.), sunTint(), .75); return (mix(mix(vec3(1.06, 1.22, 1.36), vec3(.95, 1.02, 1.08), uWeather.y), vec3(1.62, 1.56, 1.46) * w, pow(s, 2.5) * (1. - .8 * uWeather.y)) + vec3(.6, .5, .36) * w * pow(s, 14.) * (1. - uWeather.y)) * uSkyE.rgb; }
+#endif
 `;
