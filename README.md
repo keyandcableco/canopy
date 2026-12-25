@@ -8,7 +8,9 @@ Four ways to play: a dogfight against one rival, free flight in the same patch o
 
 ## Play
 
-**On any computer**, with Chrome and a real graphics card (it was made on a GTX 970M): download this folder, open a terminal in it, and run
+**In the browser: <https://keyandcableco.github.io/canopy/>.** It wants Chrome on a computer with a real graphics card (it was made on a GTX 970M). The first visit downloads about 50 MB.
+
+**From a copy on your own computer:** download this folder, open a terminal in it, and run
 
 ```bash
 python3 -m http.server 8794
