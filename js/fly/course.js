@@ -18,11 +18,12 @@ export function loopLine(k, gap = 0.25) {
 // one of the river's ways (R.way(s): 0 the easy one, 1 the harder) as a line with an end. more() once a frame: it goes on when new pieces stand, and what lies far behind is taken off its front.
 // gone: how many points that was so far, so that a place on the line, counted from its first point ever, stays the same place (at)
 export class Riverline {
-  constructor(R, s = 0, gap = 0.25) { this.R = R; this.s = s; this.gap = gap; this.pts = []; this.k = []; this.gone = 0; this.changed = -1; this.more(); }
+  // z: about where the robot is. While pieces are being swapped one may be missing: the line then begins behind it, or waits before it, and never goes straight across
+  constructor(R, s = 0, gap = 0.25, z = null) { this.R = R; this.z = z; this.s = s; this.gap = gap; this.pts = []; this.k = []; this.gone = 0; this.changed = -1; this.more(); }
   more(i = 0) {
-    if (this.changed === this.R.changed) return; this.changed = this.R.changed; const W = this.R.way(this.s), k = this.k; let n = 0;
+    if (this.changed === this.R.changed) return; this.changed = this.R.changed; const W = this.R.way(this.s), k = this.k; let n = 0; if (!k.length && this.z !== null) { while (n < W.length - 1 && W[n][2] > this.z) n++; while (n > 0 && W[n - 1][2] - W[n][2] < 3) n--; }
     if (k.length) { const l = k[k.length - 1]; n = W.length; while (n > 0 && dist(W[n - 1], l) > 0.05) n--; if (n === 0) while (n < W.length && W[n][2] > l[2] - 0.5) n++; }      // where it stopped the last time
-    for (; n < W.length; n++) { const p = W[n]; if (k.length && dist(p, k[k.length - 1]) < 0.05) continue; k.push([p[0], p[1], p[2]]); if (k.length === 1) k.push([...p]); if (k.length > 3) { bendOver(k[0], k[1], k[2], k[3], this.gap, this.pts); k.shift(); } }
+    for (; n < W.length; n++) { const p = W[n]; if (k.length && k[k.length - 1][2] - p[2] > 3) { this.changed = -1; break; } if (k.length && dist(p, k[k.length - 1]) < 0.05) continue; k.push([p[0], p[1], p[2]]); if (k.length === 1) k.push([...p]); if (k.length > 3) { bendOver(k[0], k[1], k[2], k[3], this.gap, this.pts); k.shift(); } }
     const old = i - this.gone - 240; if (old > 200) { this.pts.splice(0, old); this.gone += old; }
   }
   get end() { return this.gone + this.pts.length; }
