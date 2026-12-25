@@ -1,19 +1,29 @@
 # Canopy
 
-Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines leave, fight a rival quad among the trees, or fly up a river that has no end: from camp to camp on one battery at a time, or just for the ride. It runs in Chrome on this laptop; nothing is uploaded anywhere.
+Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines leave, fight a rival quad among the trees, or fly up a river that has no end: from camp to camp on one battery at a time, or just for the ride. It runs in Chrome on your own computer; nothing is uploaded anywhere.
+
+![The title and the river](lab/long-range/pictures/cruise-2026-12-24.jpg)
 
 Four ways to play: a dogfight against one rival, free flight in the same patch of jungle, the journey up the river, and Cruise. Different places and light along the river, and a gap run, come next (`LONG-RANGE.md`).
 
 ## Play
 
-Open **Canopy** from the applications menu, or:
+**On any computer**, with Chrome and a real graphics card (it was made on a GTX 970M): download this folder, open a terminal in it, and run
+
+```bash
+python3 -m http.server 8794
+```
+
+then open <http://localhost:8794/>. On Windows it is `py -m http.server 8794`. Opening `index.html` by itself does not work.
+
+**On Greg's Linux laptop**, open **Canopy** from the applications menu, or:
 
 ```bash
 /usr/bin/python3 ~/canopy/serve.py --open
 ```
 
 It opens full screen on the NVIDIA card, on whichever screen has the higher refresh rate. Loading takes about ten seconds. Closing the window (Alt+F4) stops everything.
-`--intel` uses the Intel graphics instead: plainer and slower.
+`--intel` uses the Intel graphics instead: plainer and slower. On Linux, `serve.py` also takes the dead zone off a USB radio's sticks.
 
 | | Keys | Game pad | Radio |
 |---|---|---|---|
@@ -125,3 +135,7 @@ node tools/test-cruise.mjs
 - [three.js](https://threejs.org) r160, MIT, in `vendor/`.
 - Flight physics and controller handling: from Sky Sticks (`~/sky-sticks`).
 - `tools/card-window.c`: makes a Chrome window work on the NVIDIA card of this laptop. The file says why it is needed.
+
+## License
+
+GPL-3.0. Copyright © 2026 Greg Miller / The Key & Cable Company. Source: <https://github.com/keyandcableco/canopy>. three.js (MIT, `vendor/LICENSE`) and the Poly Haven scans that `assets/` is made from (CC0) keep their own terms.
