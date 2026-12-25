@@ -1,5 +1,6 @@
 // Canopy — js/grow/river.js: the endless river as the page sees it: the pieces that stand round you, grown by a worker (river-worker.js) while you fly. To the flight and the picture it is a jungle like the one growJungle() returns.
 //   const R = new River({ seed, meshes, surfaces, worker }); R.on = { add(piece), drop(k) }; await R.begin(k, onProgress); then R.follow(p, v) once a frame; R.end()          (more in DEV.md; worker: false grows in this thread)
+//   run: true is the river of the run before the storm (js/run/run.js): R.rewind() goes back to its start at once
 //   R.spawn { p, yaw }, R.height(x, z), R.waterY, R.top, R.solids, R.windows and R.ways (refilled in place, R.changed counts up), R.way(s), R.mid(z), R.side(x, z), R.pieces: k > piece, R.ready(z)
 import { SEED } from '../const.js';
 import { Country, L, REACH, over, pieceOf } from './country.js';
@@ -16,9 +17,9 @@ const TOP = 56;                              // the ceiling, a few metres over t
 export { L, REACH };
 
 export class River {
-  constructor({ seed = SEED, meshes = null, surfaces = null, worker = typeof Worker !== 'undefined' } = {}) {
-    this.seed = seed; this.C = new Country(seed); this.pieces = new Map(); this.on = {}; this.waterY = 0; this.top = TOP; this.windows = []; this.ways = [[], []]; this.changed = 0; this.solids = new Patches(this.height); this.spawn = { p: [0, 0, 0], yaw: 0 };
-    this.ks = []; this.k = 0; this.dir = 1; this.best = 0; this.asked = this.came = this.wait = null; this.bad = new Set(); this.busy = true; this.hk = null; this.hg = null; this.start = { seed, meshes, surfaces }; this.tries = 0; this.rest = REST; this.idle = 0;
+  constructor({ seed = SEED, meshes = null, surfaces = null, run = false, worker = typeof Worker !== 'undefined' } = {}) {
+    this.seed = seed; this.C = new Country(seed, { run }); this.first = run ? new Map() : null; this.pieces = new Map(); this.on = {}; this.waterY = 0; this.top = TOP; this.windows = []; this.ways = [[], []]; this.changed = 0; this.solids = new Patches(this.height); this.spawn = { p: [0, 0, 0], yaw: 0 };
+    this.ks = []; this.k = 0; this.dir = 1; this.best = 0; this.asked = this.came = this.wait = null; this.bad = new Set(); this.busy = true; this.hk = null; this.hg = null; this.start = { seed, meshes, surfaces, run }; this.tries = 0; this.rest = REST; this.idle = 0;
     if (worker) this.hire();
   }
   // a worker, in place of the one there was
@@ -37,9 +38,12 @@ export class River {
   // ---- the pieces
   async begin(k = 0, onProgress = null) {
     this.busy = true; for (const j of this.ks.slice()) this.remove(j); this.k = k; this.dir = 1; this.best = k * L; this.came = null; this.bad.clear();
-    for (let i = 0; i < FIRST.length; i++) { onProgress?.(i / FIRST.length); this.take(await this.grow(k + FIRST[i])); }
+    for (let i = 0; i < FIRST.length; i++) { onProgress?.(i / FIRST.length); const j = k + FIRST[i]; let P = this.first?.get(j); if (!P) { P = await this.grow(j); this.first?.set(j, P); } this.take(P); }
     this.place(k); onProgress?.(1); this.busy = false; return this;
   }
+  // back to where a run starts: its first pieces were kept. True if they had to be laid down again
+  get fresh() { return FIRST.every(j => this.pieces.has(j)); }
+  async rewind() { if (this.fresh) { this.k = this.best = 0; this.dir = 1; return false; } await this.begin(0); return true; }
   end() { this.busy = true; clearTimeout(this.timer); this.worker?.terminate(); this.worker = this.grower = null; this.wait = this.came = null; }
 
   // once a frame. p: where you are, v: how fast you fly (left out: only where you are counts)

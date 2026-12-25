@@ -26,7 +26,7 @@ export const DECK = [2.2, -1.9, 3.9], CRATES = [[-1.2, 3.1, 0.7, 0.42], [-0.2, 3
 const RIM = 36;                                             // metres past REACH where undergrowth still is
 
 export class Grower {
-  constructor({ seed = 7, meshes = null, surfaces = null, mood = null } = {}) { this.seed = seed; this.meshes = meshes && Object.keys(meshes).length ? meshes : STAND_IN; this.sizes = BARKS.map(n => surfaces?.[n]?.size || 1); this.C = new Country(seed, { mood }); this.t = {}; }
+  constructor({ seed = 7, meshes = null, surfaces = null, mood = null, run = false } = {}) { this.seed = seed; this.meshes = meshes && Object.keys(meshes).length ? meshes : STAND_IN; this.sizes = BARKS.map(n => surfaces?.[n]?.size || 1); this.C = new Country(seed, { mood, run }); this.t = {}; }
   lap(what, f) { const t = performance.now(), v = f(); this.t[what] = (this.t[what] || 0) + performance.now() - t; return v; }
   forget(k0, k1) { this.C.forget(k0, k1); }
 
@@ -49,7 +49,7 @@ export class Grower {
   floor(k) { const A = this.wood(k), B = this.wood(k + 1); return this.C.get('floor', k, () => {
     const C = this.C, { seed } = this, g = C.land(k), { mix } = C.cover(k), G = A.garden('floor:'), r = G.r, z0 = g.z0, z1 = z0 + L, M = C.mood((z0 + z1) / 2); let lo = 1e9, hi = -1e9; for (let z = z0; z <= z1; z += 5) { const c = C.mid(z); lo = Math.min(lo, c); hi = Math.max(hi, c); }
     const X0 = Math.floor(lo - REACH - RIM - 25), sun = this.lap('sun', () => new SunMap(X0, z0 - 3, (Math.ceil(hi + REACH + RIM + 3) - X0) * 2, (L + 26) * 2, 0).add(A.leaves, A.wood, rng(seed, 'sunmap' + k)).add(B.leaves, B.wood, rng(seed, 'sunmap+' + (k + 1))));          // (ground 20 m up on the valley's side shows that much nearer to you on the map)
-    const line = [...C.way(0, k), ...C.way(1, k)], strip = e => { const z = r.in(z0, z1); return [C.mid(z) + r.in(-e, e), z]; };
+    const line = C.ways.flatMap((_, s) => C.way(s, k)), strip = e => { const z = r.in(z0, z1); return [C.mid(z) + r.in(-e, e), z]; };
     this.lap('plants', () => G.floor({
       density: SHARE * M.under * FLOOR.under, each: M.under, sun, trees: C.round('trees', k), feet: C.trees(k), logs: A.logs, steep: M.gorge > 1, room: (x, z) => !C.camping(x, z, -3.5), edge: (x, z) => Math.max(0, Math.min(1, (C.side(x, z) - REACH + 8) / 8)),
       spot: i => { if (i % 5 === 0) { const z = r.in(z0, z1); return [C.mid(z) + r.sign() * r.in(REACH - 6, REACH + RIM - 2), z]; } return i % 5 < 3 ? G.beside(r.pick(line)) : strip(REACH + 5); },
@@ -62,10 +62,10 @@ export class Grower {
     const t0 = performance.now(), W = [this.wood(k - 1), this.wood(k), this.wood(k + 1)], F = this.floor(k), me = W[1], C = this.C, g = C.land(k), o = [g.x0, g.z0];
     const sky = this.lap('sky', () => skyStrip([Math.round(C.mid(g.z0 + L / 2) / 2) * 2 - SKY.n[0], SKY.y, g.z0], SKY.n, SKY.margin, W, [F.garden.shade]));
     // the gaps as they really came out. One that is too tight or has no frame to speak of is no gap: it stays as it grew, but nobody is told of it
-    const several = new Several(W.map(w => w.solids), C.height), windows = [], lost = []; this.lap('measure', () => { for (const w of C.wins(k)) { const m = measure(several, w); (Math.min(m.w, m.h) >= 0.9 && m.ring > 0.4 ? windows : lost).push({ id: w.id, c: m.c, n: w.n, w: m.w, h: m.h, kind: w.kind, level: w.level, route: w.route, make: w.make, ring: m.ring, R: m.R }); } });
+    const several = new Several(W.map(w => w.solids), C.height), windows = [], lost = []; this.lap('measure', () => { for (const w of C.wins(k)) { const m = measure(several, w); (Math.min(m.w, m.h) >= (C.run ? 0.66 : 0.9) && m.ring > 0.4 ? windows : lost).push({ id: w.id, c: m.c, n: w.n, w: m.w, h: m.h, kind: w.kind, level: w.level, route: w.route, make: w.make, ring: m.ring, R: m.R }); } });
     const [bark, solids, items] = this.lap('pack', () => [packBark(me.skin), packSolids(me.solids, o), merge(me.tufts.out, F.garden.out)]), plants = this.lap('pack', () => packPlants(items, this.meshes, o)); let low = 0, high = 0; for (const h of g.h) if (h < low) low = h; else if (h > high) high = h; for (const c of bark.cells) high = Math.max(high, c.hi[1]); for (const l of me.leaves) high = Math.max(high, l.y + l.size);
     const trees = {}; for (const t of C.trees(k)) { const n = t.kind + (t.near ? '' : ' far'); trees[n] = (trees[n] || 0) + 1; }
-    const piece = { k, o, ground: { n: g.n, m: g.m, step: STEP, h: g.h.slice(), mix: C.cover(k).mix.slice() }, bark, plants, sky, solids, windows, post: C.post(k), ways: [C.way(0, k), C.way(1, k)], low, high,
+    const piece = { k, o, ground: { n: g.n, m: g.m, step: STEP, h: g.h.slice(), mix: C.cover(k).mix.slice() }, bark, plants, sky, solids, windows, post: C.post(k), ways: C.ways.map((_, s) => C.way(s, k)), low, high,
       stats: { ms: performance.now() - t0, tris: Math.round(me.skin.tris), by: me.skin.kinds, trees, solids: solids.kind.length, soft: me.tufts.soft, leaves: me.leaves.length, cut: me.cut, plants: plants.n, sunlit: F.sunlit, lost } };
     return { piece, hand: [piece.ground.h, piece.ground.mix, bark.buf, bark.idx, sky.v, solids.kind, solids.at, solids.data, solids.start, solids.refs].map(a => a.buffer || a).concat(handOver(plants)) };
   }

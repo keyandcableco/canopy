@@ -53,12 +53,12 @@ export class Display {
 
   // ---- each picture
   // fight: null in free flight. fpv: whether the picture comes from the camera on the quad
-  // J: the journey (js/journey/journey.js), or null. O: the stage's origin
-  update(dt, F, f, fpv, J = null, O = null) {
+  // J: the journey (js/journey/journey.js), or null. O: the stage's origin. X: the run before the storm (js/run/run.js), or null
+  update(dt, F, f, fpv, J = null, O = null, X = null) {
     const m = this.msg, on = this.hud.on; this.t += dt; if (m) { this.msg = null; this.hud.say(m.s, m.sub, m.secs, m.tone); } if (this.hitT > 0) this.hitT -= dt; if (this.markT > 0) this.markT -= dt; if (this.flashT > 0) this.flashT -= dt;
     const e = this.stage.camera.matrixWorld.elements; if (e[5] > 0.15) this.yaw = Math.atan2(e[8], e[10]);      // the radar turns with the picture, and waits while that is upside down
-    this.cover = false; this.wipe(); this.show(this.world, !!F || !!J); if (F) this.marks(dt, F, f, fpv, on); else if (J && on) this.trip(dt, J, f, O);
-    this.show(this.low, on && f.state !== 'lost' && !this.hud.quiet && !J); if (this.low.on) { this.radar(F, f); if (F) this.state(F); } this.edge(f); if (this.cover !== this.faint) { this.faint = this.cover; this.low.c.style.opacity = this.cover ? 0.3 : 1; }
+    this.cover = false; this.wipe(); this.show(this.world, !!F || !!J || !!X); if (F) this.marks(dt, F, f, fpv, on); else if (J && on) this.trip(dt, J, f, O); else if (X && on) this.race(dt, X, f, O);
+    this.show(this.low, on && f.state !== 'lost' && !this.hud.quiet && !J && !X); if (this.low.on) { this.radar(F, f); if (F) this.state(F); } this.edge(f); if (this.cover !== this.faint) { this.faint = this.cover; this.low.c.style.opacity = this.cover ? 0.3 : 1; }
   }
   // a mark over the instruments at the bottom: they step back so that it can be read
   over(x, y) { if (y > this.H * 0.972 - this.low.h - 20 * this.u && Math.abs(x - this.W / 2) < this.low.w / 2) this.cover = true; }
@@ -95,6 +95,21 @@ export class Display {
     T[0] = c[0] - O[0]; T[1] = c[1]; T[2] = c[2] - O[1]; this.at(T, P); const s = METRES[clamp(Math.round(d), 0, 199)]; if (!this.inside(FOE, P)) { const b = this.bearing(FOE, T, dt); if (d > near) return; this.on(FRAME, b); this.head(24, AMBER); this.beside(H.mid, k > 0 ? deck ? 'PACK' : 'LINK' : s, 27, AMBER); return; } this.bearing(FOE, T, dt);
     r = clamp(this.H * 0.32 / Math.max(1, P.z), 17 * u, 70 * u); const x = P.x, y = P.y, a = clamp((150 - d) / 40, 0, 1); this.box(x - r - 8 * u, y - r - 8 * u, x + r + 8 * u, y + r + 8 * u); g.lineCap = 'butt'; g.beginPath(); for (let i = 0; i < 4; i++) { const q = PI / 4 + i * PI / 2; g.moveTo(x + Math.cos(q - 0.35) * r, y + Math.sin(q - 0.35) * r); g.arc(x, y, r, q - 0.35, q + 0.35); } this.ink(g, k > 0 ? AMBER : WHITE, 2, a * (k > 0 ? 0.6 : 0.85));
     if (k > 0) { g.beginPath(); g.arc(x, y, r, -PI / 2, -PI / 2 + 2 * PI * Math.min(1, k)); this.ink(g, AMBER, 5); } this.text(H.small, k > 0 ? deck ? 'PACK' : 'LINK' : s, x, y + r + 16 * u, k > 0 ? AMBER : WHITE, 1, a); if (say) this.text(H.small, say, x, y - r - 16 * u, AMBER);
+  }
+
+  // ---- the marks of the run: the gap that is due and, faint, the one after it; and under the distance how much air there is between you and the storm
+  race(dt, X, f, O) {
+    const g = this.world.g, u = this.u, H = this.hud, p = f.pose.p, up = f.state === 'fly' || f.state === 'hang'; if (up && !X.over) for (const w of [X.after, X.next]) { if (!w) continue; const c = w.c, d = Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]), now = w === X.next; if (d > 75) continue;
+      T[0] = c[0] - O[0]; T[1] = c[1]; T[2] = c[2] - O[1]; this.at(T, P); if (now) { const b = this.bearing(EXIT, T, dt); if (!this.inside(EXIT, P)) { if (d > 2.5) { this.on(FRAME, b); this.head(26, AMBER); } continue; } } else if (P.z < 1) continue;
+      if (this.hoop(w, O)) { g.lineCap = 'butt'; this.ink(g, now ? AMBER : WHITE, now ? 3 : 1.5, (now ? 0.9 : 0.35) * clamp((75 - d) / 25, 0, 1) * clamp((d - 1) / 4, 0.25, 1)); } }
+    const w = 150 * u, x = this.W / 2, y = H.my + H.large.h + 9 * u, h = 5 * u, k = clamp(X.lead / X.tune.most, 0, 1), near = X.lead < X.tune.near, tone = near ? RED : X.lead < 32 ? AMBER : WHITE, dim = near && this.t % 0.4 < 0.14 ? 0.45 : 1; this.box(x - w - 6 * u, y - h, x + w + 6 * u, y + h); g.lineCap = 'butt'; g.globalAlpha = 0.75; g.beginPath(); g.moveTo(x - w - 2 * u, y); g.lineTo(x + w + 2 * u, y); g.strokeStyle = DARK; g.lineWidth = h + 3 * u; g.stroke(); g.globalAlpha = dim; g.beginPath(); g.moveTo(x - w * k, y); g.lineTo(x + w * k, y); g.strokeStyle = TONES[tone]; g.lineWidth = h; g.stroke(); g.globalAlpha = 1;
+    this.text(H.mid, 'STORM ' + METRES[clamp(Math.round(X.lead), 0, 199)] + ' BEHIND', x, y + h + H.mid.h * 0.62, tone, 1, dim);
+  }
+
+  // the opening of a gap as it stands there, as a path to be drawn. False: it is not before you
+  hoop(w, O) {
+    const g = this.world.g, c = w.c; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, pen = false, any = false; g.beginPath(); for (let i = 0; i <= 44; i++) { const a = i / 44 * 2 * PI, i1 = Math.cos(a) * w.hw, i2 = Math.sin(a) * w.hh; for (let k = 0; k < 3; k++) T[k] = c[k] + w.r[k] * i1 + w.u[k] * i2; if (O) { T[0] -= O[0]; T[2] -= O[1]; } this.at(T, Q); if (Q.z < 0.25) { pen = false; continue; } if (pen) g.lineTo(Q.x, Q.y); else g.moveTo(Q.x, Q.y); pen = any = true; x0 = Math.min(x0, Q.x); y0 = Math.min(y0, Q.y); x1 = Math.max(x1, Q.x); y1 = Math.max(y1, Q.y); }
+    if (!any) return false; const e = 8 * this.u; this.box(x0 - e, y0 - e, x1 + e, y1 + e); this.brow = y0; return true;
   }
 
   // ---- the marks of a fight, the least important first
@@ -134,8 +149,7 @@ export class Display {
   exit(dt, me, m) {
     const w = me.exit, c = w.c, g = this.world.g, u = this.u, p = me.flight.pose.p, d = Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]); this.at(c, P); const x = P.x, y = P.y, z = P.z, H = this.hud, s = METRES[Math.min(199, Math.round(d))]; if (!m && d > 30) { this.seen[EXIT] = false; return; }
     if (!this.inside(EXIT, P) && d > 1.6) { const b = this.bearing(EXIT, c, dt); if (!m) return; this.on(FRAME, b); this.head(34, AMBER); this.beside(H.large, s, 38, AMBER); return; } this.bearing(EXIT, c, dt);
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, pen = false, any = false; g.beginPath(); for (let i = 0; i <= 44; i++) { const a = i / 44 * 2 * PI, i1 = Math.cos(a) * w.hw, i2 = Math.sin(a) * w.hh; for (let k = 0; k < 3; k++) T[k] = c[k] + w.r[k] * i1 + w.u[k] * i2; this.at(T, Q); if (Q.z < 0.25) { pen = false; continue; } if (pen) g.lineTo(Q.x, Q.y); else g.moveTo(Q.x, Q.y); pen = any = true; x0 = Math.min(x0, Q.x); y0 = Math.min(y0, Q.y); x1 = Math.max(x1, Q.x); y1 = Math.max(y1, Q.y); }
-    if (!any) return; const e = 8 * u; this.box(x0 - e, y0 - e, x1 + e, y1 + e); g.lineCap = 'butt'; if (!m) { this.ink(g, WHITE, 1.6, 0.4 * clamp((30 - d) / 8, 0, 1)); return; } this.ink(g, AMBER, 5); if (d > 3 && z > 1) this.text(H.large, s, x, Math.max(y0 - 26 * u, this.H * 0.2), AMBER);
+    if (!this.hoop(w, null)) return; g.lineCap = 'butt'; if (!m) { this.ink(g, WHITE, 1.6, 0.4 * clamp((30 - d) / 8, 0, 1)); return; } this.ink(g, AMBER, 5); if (d > 3 && z > 1) this.text(H.large, s, x, Math.max(this.brow - 26 * u, this.H * 0.2), AMBER);
   }
 
   // a missile coming at you: where from and how long, in red, blinking faster the nearer it is. Nothing else on the screen is as large

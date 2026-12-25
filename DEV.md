@@ -200,6 +200,22 @@ Built 2026-12-24/25. Every 210 to 320 m of river is a place of its own, with 48 
 - Pictures: `view.html?q=high&arena=flooded` (in its own light), `&light=storm` or `LIGHT('moon')` in a `--do` for any light anywhere, `&light=day` for what it is so far up the river.
 - A new place: numbers in `PLACES`, its air in `AIR` (lights.js), then `test-river --long` and `test-journey --long` for every seed in `RIVERS`, because the whole river after the change is another.
 
+## The run before the storm (long range), step 5
+Built 2026-12-24/25. A river of its own with one way through it, gaps close together that get tighter, and a storm that comes up behind. One number: how far you came. Numbers of the river: `RUN` and `tight(m)` in js/grow/country.js; of the storm: `TUNE` in js/run/run.js.
+
+| Part | Files |
+|---|---|
+| its river | `new Country(seed, { run: true })`, `new Grower({ run })`, `new River({ run })`: one way instead of two, a gap every 32 m, no masts, no camps; `River.rewind()` goes back to the first pieces, which are kept |
+| the rules | js/run/run.js `Run` (no picture, runs in Node), `runner(R)` (the five-inch for it: 12 m/s in Easy), `STORMS` (the seeds of the three rivers) |
+| the ghost | `Run.keep()` (what is saved: the path every tenth of a second, as steps in centimetres), `Run.ghost(o, t)`; js/run/ghost.js draws it with sparks |
+| what is seen | `race()` in js/fight/display.js (hoops, the bar), `_race` in js/hud.js (distance, best, ghost), page `ran` in js/fly/menu.js; the light goes from gold to storm in `sky()` in js/game.js, `Lightning.strike()` for a gap left out |
+| the page | js/game.js: `race` (the Run or null), `CHASE` (what happens when), `chase`, `rewind`, row `storm`; saved under `runs` (by seed) and `storm` |
+
+- **Openings come out about 0.6 m wider than planned** (`SPARE`): limbs and roots are laid round the planned one with some air. `tight(m)` is what one gets, not what is planned. Under about 0.7 m planned, gaps begin to fail.
+- **The way's air is at least 0.6 m to every side** also before the tightest gap, or a root of the last gap ends up in it.
+- `node tools/test-run.mjs [--long] [--seed 5] [--far 60] [--runs 6]`: gaps, spacing, sizes, room; then robots with a wandering hand, from master to beginner: the better one flies, the further one comes. A storm may only go into `STORMS` after it passed.
+- `index.html?auto=run` starts it at once; `GAME.robot(11)` flies it.
+
 ## Pictures and timing
 **How sharp the picture is drawn** (`govern` in js/render/stage.js, `GpuClock` in js/render/gl.js; found 2026-12-24): `stats.gpuMs` counts the time the card waits for the processor to send plants and ground. At a small picture that is most of it: it read 13 to 14 ms at 60% size with the card 42% busy (`nvidia-smi`), so the picture stayed soft for good, in Cruise after about 3 km. Renewing buffers and textures changed nothing. So the frame is timed in two parts, and the first counts for at most 0.8 of the second (`px`) as long as no frames come late. Since then 90 to 100% over 6 km of river at 60 fps, 97 to 100% in the dogfight, with the card at 85 °C.
 `WAY='journey'` before `KM` in tools/fly-river.js flies the journey: 9.5 km past the first camp on 2026-12-24, 60 fps, one frame over 25 ms.

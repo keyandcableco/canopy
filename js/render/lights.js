@@ -36,9 +36,11 @@ export function air(look, name, q = 1) { const A = AIR[name]; for (const n in A)
 
 // lightning far off, only while it rains hard: a flash or two over the crowns, and thunder(seconds until one hears it, how near 0..1) for whoever makes the sound
 export class Lightning {
-  constructor() { this.wait = 6; this.t = 9; this.near = 0; this.twice = 0; }
+  constructor() { this.wait = 6; this.t = 9; this.near = 0; this.twice = 0; this.sure = false; }
+  // one right here and now, whatever the weather
+  strike() { this.t = 0; this.near = 1; this.twice = .16; this.sure = true; }
   step(dt, look, thunder) {
-    if (look.rain < .5) { this.t = 9; return; } this.t += dt; if ((this.wait -= dt) < 0) { this.wait = 14 + Math.random() * 22; this.t = 0; this.near = Math.random(); this.twice = .13 + Math.random() * .12; thunder?.(.7 + (1 - this.near) * 3, this.near); }
-    const t = this.t, on = t < 1.2 ? Math.exp(-t * 9) + (t > this.twice ? .7 * Math.exp(-(t - this.twice) * 6) : 0) : 0; if (on < .01) return; const f = 1 + on * (1.2 + 2.2 * this.near) * (look.rain - .5) * 2; look.sky[0] *= f; look.sky[1] *= f * 1.02; look.sky[2] *= f * 1.08;
+    if (look.rain < .5 && !this.sure) { this.t = 9; return; } this.t += dt; if (this.t > 1.2) this.sure = false; if (look.rain >= .5 && (this.wait -= dt) < 0) { this.wait = 14 + Math.random() * 22; this.t = 0; this.near = Math.random(); this.twice = .13 + Math.random() * .12; thunder?.(.7 + (1 - this.near) * 3, this.near); }
+    const t = this.t, on = t < 1.2 ? Math.exp(-t * 9) + (t > this.twice ? .7 * Math.exp(-(t - this.twice) * 6) : 0) : 0; if (on < .01) return; const f = 1 + on * (1.2 + 2.2 * this.near) * (this.sure ? 1 : (look.rain - .5) * 2); look.sky[0] *= f; look.sky[1] *= f * 1.02; look.sky[2] *= f * 1.08;
   }
 }

@@ -62,7 +62,7 @@ body.still .page { transition: none; }
 .panel .note { min-height: 2.9em; margin: 1.5vh 0 0 1.1rem; color: var(--ink); font-size: .9rem; }
 .panel .keys { margin: .8vh 0 0 1.1rem; color: var(--dim); font-size: max(12px, .8rem); line-height: 1.75; white-space: nowrap; }
 .panel .keys b { font-weight: 700; color: rgba(238, 241, 234, .85); margin: 0 .3rem 0 0; }
-.panel .keys b:not(:first-child) { margin-left: .95rem; }
+.panel .keys b:not(:first-child), .panel .keys .alone b { margin-left: .95rem; }
 .panel .keys br + b:not(:first-child), .panel .keys .arms + b { margin-left: 0; }
 .panel .keys [hidden] { display: none; }
 

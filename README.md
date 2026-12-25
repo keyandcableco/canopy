@@ -4,7 +4,7 @@ Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines l
 
 ![The title and the river](lab/long-range/pictures/cruise-2026-12-24.jpg)
 
-Four ways to play: a dogfight against one rival, free flight in the same patch of jungle, the journey up the river, and Cruise. A gap run comes next (`LONG-RANGE.md`).
+Five ways to play: a dogfight against one rival, free flight in the same patch of jungle, the journey up the river, a run before a storm, and Cruise.
 
 ## Play
 
@@ -33,13 +33,13 @@ It opens full screen on the NVIDIA card, on whichever screen has the higher refr
 | Pause and settings | Esc | Start | Esc on the keyboard |
 | Camera: on the quad, or behind it | V | left face button | V |
 | Flight mode: Easy, Angle, Manual | M | Select | M |
-| Start again (free flight; in a fight it is in the menu) | R | top face button | C1 on the DJI controller, or R |
+| Start again (free flight and the storm; in a fight it is in the menu) | R | top face button | C1 on the DJI controller, or R |
 | Hide the display (in Cruise: call it back, then hide it) | H | | H |
 | Fire the guns | Space | right trigger | by themselves |
 | Send a missile | E | left trigger | C1 on the DJI controller, or by itself |
 | Auto-lock on and off | L | L on the keyboard | L on the keyboard |
 
-On the title, up and down choose between the dogfight, free flight, the journey and Cruise, left and right the rival, or the arena. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
+On the title, up and down choose between the dogfight, free flight, the journey, the storm and Cruise, left and right the rival, or the arena. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
 
 Propellers, camera tilt, stick mode and sound are in the pause menu. A game pad starts in Mode 2 on the web page and in Mode 3 when Canopy runs on your own computer. A radio must show its throttle at the bottom once before it may fly.
 
@@ -69,6 +69,17 @@ Up the river in the long-range seven-inch, camp by camp. The first river has 36 
 - **Camps.** Every twelfth stop is a deck over the stream. Come down on it, or hover just over it, for a fresh pack.
 - **A crash** costs the last 100 to 200 metres, and the pack is what it was there. **An empty pack** puts you back at the last camp with a full one. Lit masts stay lit.
 - **In the pause menu:** back to the camp, start again (all masts dark), and after the third camp another river (Cruise goes there too).
+
+## Outrun the storm
+
+One way through the jungle, a gap every 30 metres, and a storm behind you. How far do you get? It is on the title and in the pause menu, and flown with the five-inch.
+
+- **The gaps get tighter:** about 2.9 metres across at the start, 2 after a kilometre, 1.4 after three.
+- **The storm gets faster.** The bar under your distance is the air between you and it. Every gap you thread holds it back 8 metres; one you leave out lets it jump 10 closer, the next one 20, then 30.
+- **You see it come:** the evening turns grey, it rains, and at the end the picture tears.
+- **The amber hoop** is the gap that is due, the pale one the gap after it.
+- **A crash ends the run.** "Once more", or R while flying, starts again at once.
+- **Your best run flies with you** as a small blue light. Each of the three storms has a jungle and a best of its own.
 
 ## Along the river
 
@@ -134,6 +145,12 @@ node tools/test-river.mjs
 
 ```bash
 node tools/test-cruise.mjs
+```
+
+The storm: its gaps, and robots of different skill (add `--long` for all three):
+
+```bash
+node tools/test-run.mjs
 ```
 
 `node tools/shoot.mjs` takes pictures and timings in a hidden Chrome on the NVIDIA card; `--window x,y` opens a real window instead, which is the only true test of how smooth it is.

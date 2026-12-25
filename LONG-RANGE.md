@@ -1,7 +1,7 @@
 # Long-range mode: the plan
 
 Greg, 2026-12-24: "I would love a 'long-range FPV' mode that flies me through a procedurally generated jungle", then: "the journey, with pure cruise as an option, and an increasingly tight gap difficulty as another type of challenge".
-Steps 1 to 4 are built: Cruise, the journey, and the places and light along the river (`DEV.md`, "The river", "The journey" and "Places and light"). Greg flew the journey before step 4 ("Absolutely brilliant", 2026-12-24); he flies the places and the new arenas next, before step 5. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
+Steps 1 to 5 are built: Cruise, the journey, the places and light along the river, and the run before the storm (`DEV.md`, "The river", "The journey", "Places and light" and "The run before the storm"). Greg flew the journey before step 4 ("Absolutely brilliant", 2026-12-24), then said to build on through the night; he has not flown steps 4 and 5 yet. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
 
 ## What it is
 
@@ -15,7 +15,7 @@ One endless river valley per seed, three ways to fly it.
 
 **Cruise.** The same river. No masts to light, no battery, no signal loss, the display fades away. It never ends.
 
-**Gap run.** The gaps tighten with distance, from about 2.6 m to 1.0 m, while a storm front comes up behind and gets faster. One number, your furthest distance, and the ghost of your best run to chase. A run lasts 3 to 6 minutes.
+**Gap run** ("Outrun the storm"). The gaps tighten with distance, from about 2.9 m to 1.3 m (built 2026-12-24; planned 2.6 to 1.0), while a storm front comes up behind and gets faster. One number, your furthest distance, and the ghost of your best run to chase. A run lasts 3 to 6 minutes.
 
 ## How it flies
 
