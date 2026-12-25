@@ -95,6 +95,10 @@ A jungle river that grows ahead of you as you fly and never ends. No clock, no s
 - **A crash** puts you back at the last safe spot.
 - **It remembers how far you came** and goes on from there. "Start again" in the pause menu goes back to the beginning, and forgets it.
 
+## Above the trees
+
+On the journey and in Cruise you can climb out through the crowns, to 118 metres: forest to the horizon, with ridges on both sides, and clouds or stars. The link to the masts is clean up there, but climbing costs battery, and the lamps are down below.
+
 ## The edge
 
 This is about the dogfight and free flight. The area is a circle of 90 metres. From 25 metres off, the display shows the distance and an arrow back; closer in there is a knocking sound, and a grid of light stands where the edge is. Past it you have 12 metres before the video is gone and you are put back. The ceiling works the same way.
@@ -145,6 +149,12 @@ node tools/test-river.mjs
 
 ```bash
 node tools/test-cruise.mjs
+```
+
+The land seen from above the trees, two seconds:
+
+```bash
+node tools/test-far.mjs
 ```
 
 The storm: its gaps, and robots of different skill (add `--long` for all three):

@@ -228,3 +228,18 @@ Add `--window x,y` to the next one for a real full-screen window at that place o
 `node tools/shoot.mjs 'view.html?q=high' --do "WINDOW(0)" /abs/a.png --do "TOUR(0.3)" /abs/b.png --eval "BENCH()"`: a hidden Chrome on the NVIDIA card, own web server, one run at a time (it waits its turn). Look at the pictures with the Read tool and judge them as
 a film-maker would, against "The look we want".
 Blender 3.4 scripts need, before importing glTF: `import sys; sys.path.append('/usr/lib/python3/dist-packages'); import numpy; numpy.bool = bool`. Run with `optirun blender -b -P script.py`.
+
+## Above the trees (long range), step 6
+Built 2026-12-25. On the river one may climb to 118 m (`TOP` in js/grow/river.js; the run before the storm keeps 56) and sees forest to the horizon: real trees to 130 m (`uVolO.w`), then crowns as pictures to about 500 m, then one blanket of canopy over the land with its ridges to 5 km. On low quality the real trees end nearer and the pictures begin there.
+
+| Part | Files |
+|---|---|
+| the far land | js/grow/wide.js `Wide(C)`: `land(x, z)` (the same land as country.js, plus ridges beyond 150 m), `crowns(k)` (where big trees will stand: about three quarters of those near the river are real ones later). All from the seed and the place alone; `node tools/test-far.mjs` checks it |
+| the far picture | js/render/far.js: `Sheet` (land heights in textures that wrap), `Far`: `begin` and `bake` while loading (four of our trees from 64 sides each, and a 256 m square of canopy seen from above), `real(slot)` (a piece has arrived: its own crowns take the place of the guessed ones), `tend` (at most one row or strip a frame), `draw` |
+| light and air | the `HIGH` variants of light.js and air.js (high up, nothing to do with picture quality): clouds, stars, sun or moon in the open sky, haze by distance. `stage.hi` goes from 0 at 34 m over the river to 1 at 48 m; at 0 the picture is the one there was. `haze` in js/render/lights.js: how far one sees in each light |
+
+- **Two compiled versions.** Under the trees the old, quicker programs run; the `HIGH` ones only while `stage.hi` is over 0.
+- **Far pixels are marked** by a roughness under .11 in the G-buffer: it holds how much sun they get, as the sun map does not reach them.
+- **The blanket begins as a dark wall** where the real trees end (130 m from the eye, 150 m from the river). Without it one looks between their trunks and under it, into sky.
+- **Its rings overlap.** Each coarser ring starts a few steps inside the finer one and ducks 9 m under it; cut exactly, there are holes of sky on the ridges.
+- Pictures: `view.html?q=high&river=1&seed=7&k=20&light=gold` with `--do "RIVER.still(1290, 0, -8, 0, 62)"`: metres up the river, yaw, pitch, metres aside, metres up.

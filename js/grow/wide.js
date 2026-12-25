@@ -1,6 +1,6 @@
 // Canopy — js/grow/wide.js: the land as one sees it from above the trees, much further than anything grows: how high it lies, the ridges the valley runs between, and where the big crowns will stand.
 // Near the river it is the same land (country.js) without its small things; further off to the side ridges rise. All of it follows from the seed and the place alone.
-//   const W = new Wide(C); W.land(x, z)      W.row(z, xs, out, at): a whole row of places, quicker      W.crowns(k): the crowns to be expected in piece k, to both sides as far as SIGHT
+//   const W = new Wide(C); W.land(x, z)      W.crowns(k): the crowns to be expected in piece k, to both sides as far as SIGHT
 import { smooth } from './num.js';
 import { hash } from './hash.js';
 import { L, WIDE } from './country.js';
@@ -11,7 +11,7 @@ const BACK = { from: [70, 420], over: 850, tall: 165, last: [1500, 5200, 130] };
 
 export class Wide {
   constructor(C) { this.C = C; this.moods = new Map(); }
-  mood(z) { const k = Math.round(z / 4), m = this.moods; let M = m.get(k); if (!M) { if (m.size > 4000) m.clear(); m.set(k, M = this.C.mood(z)); M.mid = this.C.mid(z); M.bow = this.C.bow(z); } return M; }
+  mood(z) { const k = Math.round(z / 4), m = this.moods; let M = m.get(k); if (!M) { if (m.size > 4000) m.clear(); z = k * 4; m.set(k, M = { ...this.C.mood(z), mid: this.C.mid(z), bow: this.C.bow(z) }); } return M; }
   // what rises far off to the side, u metres beyond WIDE, s: which side
   back(x, z, u, s) {
     if (u <= 0) return 0; const n = this.C.nz.n2, from = BACK.from[0] + BACK.from[1] * smooth(-0.55, 0.55, n(z / 760, s * 9 + 40)), up = smooth(from * 0.4, from + BACK.over, u), [a, b, c] = BACK.last; if (!up) return 0;
