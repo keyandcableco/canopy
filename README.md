@@ -41,7 +41,7 @@ It opens full screen on the NVIDIA card, on whichever screen has the higher refr
 
 On the title, up and down choose between the dogfight, free flight, the journey and Cruise, left and right the rival. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
 
-Propellers, camera tilt, stick mode and sound are in the pause menu. A game pad starts in Mode 2 on the web page and in Mode 3 when Canopy runs on your own computer. A radio must show its throttle at the bottom once before it may fly.
+Propellers, camera tilt, stick mode and sound are in the pause menu. A game pad starts in Mode 2. A radio must show its throttle at the bottom once before it may fly.
 
 ## The dogfight
 
