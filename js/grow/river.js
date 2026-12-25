@@ -13,12 +13,12 @@ const TURN = 15;                             // metres back the way you came unt
 const MEMORY = 3;                            // the worker remembers the plan of so many pieces to each side of the last one
 const REST = 90;                            // frames from one piece until the next is asked for, unless it is needed soon: one right after the other they make the picture stumble. At 25 m/s you use one up in 144
 const PATIENCE = 20000;                      // milliseconds without an answer until the worker counts as dead
-const TOP = 56;                              // the ceiling, a few metres over the highest crowns by the river
+const TOP = 118, LOW = 56;                  // the ceiling: high over the crowns, for the wide view; in the run before the storm only a few metres over the highest of them by the river
 export { L, REACH };
 
 export class River {
   constructor({ seed = SEED, meshes = null, surfaces = null, run = false, worker = typeof Worker !== 'undefined' } = {}) {
-    this.seed = seed; this.C = new Country(seed, { run }); this.first = run ? new Map() : null; this.pieces = new Map(); this.on = {}; this.waterY = 0; this.top = TOP; this.windows = []; this.ways = [[], []]; this.changed = 0; this.solids = new Patches(this.height); this.spawn = { p: [0, 0, 0], yaw: 0 };
+    this.seed = seed; this.C = new Country(seed, { run }); this.first = run ? new Map() : null; this.pieces = new Map(); this.on = {}; this.waterY = 0; this.top = run ? LOW : TOP; this.windows = []; this.ways = [[], []]; this.changed = 0; this.solids = new Patches(this.height); this.spawn = { p: [0, 0, 0], yaw: 0 };
     this.ks = []; this.k = 0; this.dir = 1; this.best = 0; this.asked = this.came = this.wait = null; this.bad = new Set(); this.busy = true; this.hk = null; this.hg = null; this.start = { seed, meshes, surfaces, run }; this.tries = 0; this.rest = REST; this.idle = 0;
     if (worker) this.hire();
   }

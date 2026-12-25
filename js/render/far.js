@@ -37,9 +37,9 @@ const crownFS = FRAME + TOOLS + HO + OUT + /* glsl */`
 in vec2 vQ; in vec3 vP; flat in vec4 vF, vG; flat in vec3 vD, vX, vY; uniform sampler2D tCrownA, tCrownN;
 void main() {
   float z = ignT(gl_FragCoord.xy); if (vF.z < z) discard; vec2 j = fract(vec2(z * 7.13 + .37, z * 13.7 + .61)); ivec2 v = ivec2(clamp(floor(vF.xy + .5 + (j - .5) * .45), vec2(0.), vec2(${V - 1}.))); vec2 uv = cell(vQ, v, int(vG.z)), dx = dFdx(vQ) / ${V * 5}., dy = dFdy(vQ) / ${V * 5}.;
-  vec4 a = textureGrad(tCrownA, uv, dx, dy); if (a.a < .22 + .5 * fract(z * 3.77 + .2)) discard; vec4 b = textureGrad(tCrownN, uv, dx, dy); vec3 c = a.rgb / a.a; c *= c; vec3 n = b.xyz / a.a * 2. - 1.; n = vec3(vG.x * n.x + vG.y * n.z, n.y, -vG.y * n.x + vG.x * n.z);
+  vec4 a = textureGrad(tCrownA, uv, dx, dy); if (a.a < .22 + .5 * fract(z * 3.77 + .2)) discard; vec4 b = textureGrad(tCrownN, uv, dx, dy); vec3 c = a.rgb / a.a; c *= c; float k = b.w / a.a, edge = smoothstep(.12, .62, k); vec3 n = b.xyz / a.a * 2. - 1.; n = vec3(vG.x * n.x + vG.y * n.z, n.y, -vG.y * n.x + vG.x * n.z);
   float r2 = min(1., dot(vQ, vQ)); vec3 sp = normalize((vX * vQ.x + vY * vQ.y + vD * sqrt(1. - r2)) * vec3(1., 1.9, 1.)); n = normalize(n * 2. + sp * .7); float low = clamp(sp.y * 1.25 + .25, .08, 1.);
-  put(tinted(c, vF.w), low * mix(.15, 1.1, b.w / a.a), n, .1 * mix(.18, .92, low) * smoothstep(-.1, .75, b.w / a.a), .67);
+  put(tinted(c, vF.w), low * mix(.08, 1.12, edge * k + (1. - edge) * k * .5), n, .1 * mix(.14, .98, low) * smoothstep(.1, .72, k), .67);
 }`;
 // ---- the blanket's pattern: some three hundred of the crowns seen from above, on a square that joins on to itself
 const patchVS = HO + /* glsl */`layout(location = 0) in vec4 aT; layout(location = 1) in vec4 aU; uniform vec4 uKind[${KINDS}]; out vec2 vQ; flat out vec4 vF;
@@ -65,7 +65,7 @@ const farFS = FRAME + TOOLS + OUT + /* glsl */`in vec3 vP; in vec4 vG; uniform s
 void main() {
   vec2 x = vP.xz, q = abs(x - uHole.xy); if (max(q.x, q.y) < uHole.z) discard;
   vec4 a = texture(tTileA, x / ${TILE}.), b = texture(tTileB, x / ${TILE}.); vec3 c = a.rgb * a.rgb; vec2 w = x + uFar.xy; vec4 n1 = texture(tNoise, w * 57. / 8192.), n2 = texture(tNoise, w * 13. / 8192. + .3); c *= mix(vec3(.72, .84, .86), vec3(1.16, 1.06, .78), smoothstep(.25, .8, n1.g)) * mix(.74, 1.2, n2.r);
-  vec3 n = normalize(vec3(-vG.x, 1., -vG.y) + vec3(b.x - .5, 0., b.y - .5) * 3.); float in_ = smoothstep(.55, 1., vG.w), dark = (1. - .5 * vG.z) * mix(.35, 1., in_); put(c * dark, a.a * dark, n, .1 * clamp(a.a * 1.2, .05, .95) * mix(1., .6, vG.z) * in_, .67);
+  vec3 n = normalize(vec3(-vG.x, 1., -vG.y) + vec3(b.x - .5, 0., b.y - .5) * 3.); float in_ = smoothstep(.55, 1., vG.w), dark = (1. - .5 * vG.z) * mix(.35, 1., in_); c = mix(vec3(.020, .028, .014), c, smoothstep(.2, .9, vG.w)); put(c * dark, a.a * dark, n, .1 * clamp(a.a * 1.2, .05, .95) * mix(1., .6, vG.z) * in_, .67);
 }`;
 
 // a square of the land round the eye, held in a texture that wraps round: fly on, and the row that fell out behind becomes the new one ahead
