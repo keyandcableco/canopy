@@ -75,7 +75,7 @@ Up the river in the long-range seven-inch, camp by camp. The first river has 36 
 One way through the jungle, a gap every 30 metres, and a storm behind you. How far do you get? It is on the title and in the pause menu, and flown with the five-inch.
 
 - **The gaps get tighter:** about 2.9 metres across at the start, 2 after a kilometre, 1.4 after three.
-- **The storm gets faster.** The bar under your distance is the air between you and it. Every gap you thread holds it back 8 metres; one you leave out lets it jump 10 closer, the next one 20, then 30.
+- **The storm gets faster.** The bar under your distance is the air between you and it. Every gap you thread holds it back 8 metres; one you leave out lets it jump 10 closer, the next one 20, then 30. Brush the rim on your way through and it neither gains nor loses.
 - **You see it come:** the evening turns grey, it rains, and at the end the picture tears.
 - **The amber hoop** is the gap that is due, the pale one the gap after it.
 - **A crash ends the run.** "Once more", or R while flying, starts again at once.

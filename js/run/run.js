@@ -1,7 +1,7 @@
 // Canopy — js/run/run.js: the run before the storm: how far can you get before it has you. One way through the jungle, in the five-inch; the gaps on it get tighter the further you come (js/grow/country.js, tight),
 // and the storm behind you faster. Every gap you thread holds it back, every one you miss lets it jump closer, further each time in a row. A crash ends the run too. Pure maths, runs in Node.
 //
-//   const f = runner(R), J = new Run(R, f, best); J.on = { gap, miss, near, past, over }; J.begin(); then J.step(dt) after every flight.step(dt), and J.threaded(w) when the flight tells of a window
+//   const f = runner(R), J = new Run(R, f, best); J.on = { gap, brush, miss, near, past, over }; J.begin(); then J.step(dt) after every flight.step(dt), J.threaded(w) when the flight tells of a window, J.brushed(w) when it tells of one with a touch
 //   best: { dist, secs, path } of the best run on this river, or null. Its path is flown again beside you: J.ghost(o) says where it is now
 //
 // What the display reads: dist (metres, the furthest you came), lead (metres to the storm), next (the gap that is due), row (gaps in a row), ahead (metres the ghost is ahead, or null), snow, t.
@@ -34,6 +34,8 @@ export class Run {
 
   // through a gap (js/fly/flight.js tells). Only the first time counts
   threaded(w) { if (this.over || this.had.has(w.id)) return false; this.done(w); this.passed++; this.row++; this.wrong = 0; this.front -= TUNE.hold; this.on.gap?.(w, this.row); return true; }
+  // through it, but not cleanly: nothing gained and nothing lost
+  brushed(w) { if (this.over || this.had.has(w.id)) return false; this.done(w); this.passed++; this.row = this.wrong = 0; this.on.brush?.(w); return true; }
   step(dt) {
     const { f, R } = this, p = f.quad.p; if (this.over) return; if (R.changed !== this.changed) this.look(); if (f.state === 'tumble' || f.state === 'lost') { this.finish(f.why); return; } if (f.state !== 'fly') return;
     this.t += dt; const m = this.at(p); if (m > this.dist) this.dist = m; if ((this.tick -= dt) <= 0) { this.tick += TUNE.tick; this.path.push(Math.round(p[0] * 100), Math.round(p[1] * 100), Math.round(p[2] * 100)); }
@@ -48,6 +50,7 @@ export class Run {
   // what is kept of a run, small enough for the browser's drawer: the path as steps in centimetres
   keep() { const P = this.path, o = []; for (let i = 0; i < P.length; i++) o.push(i < 3 ? P[i] : P[i] - P[i - 3]); return { dist: +this.dist.toFixed(1), secs: +this.t.toFixed(1), path: o }; }
   // where the best run was at this moment, into o. False once it had ended
-  ghost(o, t = this.t) { const b = this.best; if (!b) return false; const P = b.line ||= unroll(b.path), i = t / TUNE.tick, j = Math.floor(i), k = i - j; if (j < 0 || (j + 1) * 3 + 2 >= P.length) return false; for (let a = 0; a < 3; a++) o[a] = P[j * 3 + a] + (P[j * 3 + 3 + a] - P[j * 3 + a]) * k; return true; }
+  ghost(o, t = this.t) { const b = this.best; if (!b) return false; let P = LINES.get(b); if (!P) LINES.set(b, P = unroll(b.path)); const i = t / TUNE.tick, j = Math.floor(i), k = i - j; if (j < 0 || (j + 1) * 3 + 2 >= P.length) return false; for (let a = 0; a < 3; a++) o[a] = P[j * 3 + a] + (P[j * 3 + 3 + a] - P[j * 3 + a]) * k; return true; }
 }
+const LINES = new WeakMap();          // the paths unrolled. Beside the saved run, not in it: what hangs on it is written to the browser's drawer with it
 const G = [0, 0, 0], unroll = l => { const P = new Float32Array(l.length), s = [0, 0, 0]; for (let i = 0; i < l.length; i++) P[i] = (s[i % 3] += l[i]) / 100; return P; };

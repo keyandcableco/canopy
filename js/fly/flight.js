@@ -113,7 +113,7 @@ export class Flight {
       const w = W[i], c = w.c, n = w.n, x = b[0] - c[0], y = b[1] - c[1], z = b[2] - c[2]; if (x * x + y * y + z * z > 16 + w.hw * w.hw) continue;
       const s0 = (a[0] - c[0]) * n[0] + (a[1] - c[1]) * n[1] + (a[2] - c[2]) * n[2], s1 = x * n[0] + y * n[1] + z * n[2]; if (s0 > 0 === s1 > 0) continue;
       const t = s0 / (s0 - s1), px = a[0] + (b[0] - a[0]) * t - c[0], py = a[1] + (b[1] - a[1]) * t - c[1], pz = a[2] + (b[2] - a[2]) * t - c[2]; if (Math.abs(px * w.r[0] + py * w.r[1] + pz * w.r[2]) > w.hw || Math.abs(px * w.u[0] + py * w.u[1] + pz * w.u[2]) > w.hh) continue;
-      if (this.bump < 0.25) continue; const again = this.lastWin === w.id; if (again && this.t - this.lastWinT < 1.5) continue; const fresh = !w.found; if (fresh) { w.found = true; this.seen.add(w.id); this.found++; } if (!again || !this.streak) this.streak++; this.best = Math.max(this.best, this.streak); this.lastWin = w.id; this.lastWinT = this.t; if (this.on.window) this.on.window(w, fresh);
+      if (this.bump < 0.25) { if (this.on.brush) this.on.brush(w); continue; } const again = this.lastWin === w.id; if (again && this.t - this.lastWinT < 1.5) continue; const fresh = !w.found; if (fresh) { w.found = true; this.seen.add(w.id); this.found++; } if (!again || !this.streak) this.streak++; this.best = Math.max(this.best, this.streak); this.lastWin = w.id; this.lastWinT = this.t; if (this.on.window) this.on.window(w, fresh);
     }
   }
   clear(x, y, z, r) { this.J.solids.near(x, y, z, r, NEAR); for (const s of NEAR) if (s.mat !== 'leaf' && !s.off && Solids.push(s, x, y, z, r, N) > 0) return false; return true; }

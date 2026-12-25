@@ -150,7 +150,7 @@ const RESULT = 2.6;
 function onFight(e) {
   fx.event(e); noises.event(e); display.event(e); const me = e.who && e.who.me; if (e.is === 'hurt' && me) { Input.buzz(dev, e.how === 'missile' ? 1 : 0.35); glitch = Math.max(glitch, e.how === 'missile' ? 0.9 : e.part === 'video' ? 0.75 : 0.35); } if (e.is === 'boom' && !me) { const d = Math.hypot(e.p[0] - flight.quad.p[0], e.p[1] - flight.quad.p[1], e.p[2] - flight.quad.p[2]); if (d < 9) { glitch = Math.max(glitch, 0.7 - d * 0.06); Input.buzz(dev, 0.5); } }
 }
-const ON = { hit: (v, mat) => onHit(v, mat), crash: (why, v) => onCrash(why, v), back: () => onBack(), window: (w, fresh) => onWindow(w, fresh), streak: n => onStreak(n) };
+const ON = { hit: (v, mat) => onHit(v, mat), crash: (why, v) => onCrash(why, v), back: () => onBack(), window: (w, fresh) => onWindow(w, fresh), brush: w => race?.brushed(w), streak: n => onStreak(n) };
 function onHit(v, mat) { sound.hit(v, mat); if (v > 1.2) { Input.buzz(dev, clamp(v / 6, 0.1, 0.8)); glitch = Math.max(glitch, clamp(v / 14, 0, 0.4)); } }
 function onCrash(why, v) { if (fight) fight.crashed(fight.me, why); hud.hush(); Input.buzz(dev, 0.9); if (why === 'water') sound.splash(); if (why === 'hit') { sound.hit(Math.max(6, v), 'hard'); glitch = 0.85; } }
 function onBack() { glitch = 1; cut(); if (fight) fight.returned(fight.me); }
@@ -169,6 +169,7 @@ const TRIP = {
 function along(dt) { trip.step(dt); if (homeT > 0 && (homeT -= dt) <= 0) { homeT = 0; home(); return; } if (trip.stranded) { trip.stranded = false; rejoin(trip.s); return; } const w = trip.warn; if ((beepT -= dt) < 0 && (w === 'pack' || w === 'last') && flight.state === 'fly') { beepT = w === 'last' ? 1.6 : 7; sound.low(w === 'last'); } const k = trip.making || trip.swap / TUNE.swap; if (k > 0 && (linkT -= dt) < 0) { linkT = 0.16; sound.linking(k); } }
 // the run before the storm (js/run/run.js)
 const CHASE = {
+  brush: () => hud.say('', 'BRUSHED IT: NO GROUND GAINED', 1),
   miss: (w, j) => { bolt.strike(); sound.thunder(0.04, 1); Input.buzz(dev, 0.5); hud.say('MISSED', `THE STORM JUMPS ${j} M`, 1.1, RED); },
   near: () => { sound.low(true); hud.say('', 'IT IS RIGHT BEHIND YOU', 1.4); },
   past: () => { sound.mast(true); hud.say('PAST YOUR BEST', '', 2, AMBER); },
