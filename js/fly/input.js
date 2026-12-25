@@ -4,7 +4,7 @@
 // poll() once a frame, then read(dev, dt) gives { roll, pitch, yaw: -1..1 (right, forward, right), thr: 0..1, sprung, hit: {...}, down: {...}, any }: always the same object for a device.
 //
 // A radio sends channels, not sticks: its own Mode setting has already decided which stick is which, so the sim maps channels
-// (AETR, TAER or RETA, chosen in the pause menu). A gamepad sends sticks, so there the Mode decides. Mode 3 (Greg's): left stick = pitch and roll, right stick = throttle and yaw.
+// (AETR, TAER or RETA, chosen in the pause menu). A gamepad sends sticks, so there the Mode decides. Mode 2 (Greg's): left stick = throttle and yaw, right stick = pitch and roll.
 //
 // fire, missile: the two triggers of a fight. Actions: go (pick), back (menu, pause), reset (start again), view (next camera), mode (next flight mode), hide (the display)
 import { load, save } from './store.js';
@@ -45,11 +45,8 @@ const radioProfile = order => { const axes = {}; ORDERS[order].forEach((f, i) =>
 const djiProfile = g => { const a = (i, s = 1) => ({ i, lo: -s, mid: 0, hi: s }); return g.mapping === 'standard' ? { axes: { yaw: a(0), thr: a(1, -1), roll: a(2), pitch: a(3, -1) }, sw: { view: { a: 6, at: [1, 0, -1], pos: ['chase', 'fpv', 'fpv'] }, reset: { b: 8 }, missile: { b: 8 } }, order: null } : { ...radioProfile('AETR'), order: null }; };
 const profileFor = g => isDJI(g) ? djiProfile(g) : radioProfile(load('order:' + vidpid(g)) || 'AETR');
 
-// on one's own computer (serve.py, the tests) or on the web page
-const HOME = typeof location === 'undefined' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-
 export const Input = {
-  mode: load('stickMode') || (HOME ? 3 : 2),  // Greg flies Mode 3, most others Mode 2
+  mode: load('stickMode') || 2,               // Greg's, and most pilots'
   expoPad: 0.25, _pads: [], _st: {},
   setMode(m) { this.mode = m; save('stickMode', m); },
   poll() { const l = this._pads; l.length = 0; if (typeof navigator === 'undefined' || !navigator.getGamepads) return l; let p; try { p = navigator.getGamepads(); } catch { return l; } for (let i = 0; i < p.length; i++) { const g = p[i]; if (g && g.connected !== false && g.axes && g.axes.length >= 3) l.push(g); } return l; },
