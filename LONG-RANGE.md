@@ -20,7 +20,7 @@ One endless river valley per seed, three ways to fly it.
 ## How it flies
 
 - A heavy 7-inch quad: 1.63 kg, 8.4 Ah Li-ion, 4 times its weight in thrust (today's has 10), about 106 km/h flat out. In open air 21 to 25 km a pack at 60 km/h; less among trees. It leans, stops and turns almost like today's, but climbs a bit over half as fast and hums lower. The gap run uses the five-inch.
-- The link is to the last mast you lit. Low and far from it the picture sparkles, loses colour, then snows; climbing over the crowns always brings it back. Real radio numbers would kill it after 300 m, so leaves count for 0.27 of life and hills for 0.15, set by measuring 108 stretches of river: low on the easy way it lasts to a little past the next mast. From first snow to loss is about 30 seconds.
+- The link is to the last mast you lit. Low and far from it the picture sparkles, loses colour, then snows; climbing over the crowns brings it back (built: a hill in between still costs a little). Real radio numbers would kill it after 300 m, so leaves count for 0.27 of life and hills for 0.15, set by measuring 108 stretches of river: low on the easy way it lasts to a little past the next mast. From first snow to loss is about 30 seconds.
 - In a narrow place the snow is held back, so it never hides a gap.
 
 ## The world
@@ -51,6 +51,8 @@ One endless river valley per seed, three ways to fly it.
 | 7 | Later: waterfall, ruins, a wreck, someone else out there | |
 
 Greg flies after steps 2, 3, 4 and 5; each can change the next.
+
+Steps 4, 5 and 6 were built in the night of 2026-12-24/25 (Greg: "Keep rolling through the night, build as much of this as you can"), before he had flown 4 and 5. How each is made: `DEV.md`. Every climb to 118 m is allowed on the journey too; up there the link is clean but for a hill in between, and only the pack limits it. If that makes the journey too easy, `TOP` in js/grow/river.js is one number.
 
 ## What could go wrong
 
