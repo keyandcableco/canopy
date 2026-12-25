@@ -1,7 +1,7 @@
 # Long-range mode: the plan
 
 Greg, 2026-12-24: "I would love a 'long-range FPV' mode that flies me through a procedurally generated jungle", then: "the journey, with pure cruise as an option, and an increasingly tight gap difficulty as another type of challenge".
-Steps 1 to 3 are built: Cruise and the journey can be flown (`DEV.md`, "The river" and "The journey"). Greg chose to have the journey built before he flew Cruise ("Start the journey", 2026-12-24); he flies both next, before step 4. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
+Steps 1 to 4 are built: Cruise, the journey, and the places and light along the river (`DEV.md`, "The river", "The journey" and "Places and light"). Greg flew the journey before step 4 ("Absolutely brilliant", 2026-12-24); he flies the places and the new arenas next, before step 5. The measurements behind it are in `lab/long-range/studies.md`, the prototypes and pictures beside it.
 
 ## What it is
 
@@ -28,7 +28,7 @@ One endless river valley per seed, three ways to fly it.
 - A chain of 60 m pieces along a winding valley, grown ahead in the background, the same every time from the same seed, also when you turn round. Eight pieces stand at once.
 - You can fly about 50 m to either side of the river; then slopes, thicker mist and a fading link turn you back.
 - A director gives every 180 to 420 m a character, never the same twice running, with quiet water between: stream, flooded wood, gorge, hall of giants, thicket, clearing, fallen giant, fig hall. Later: ridge, waterfall, ruins, a wreck.
-- One light per stage, sliding slowly: morning, mist, storm, gold, moon.
+- Five lights, sliding slowly: morning, mist, storm, gold, moon. (Planned as one per stage; the journey has three stages, so they are spread over the whole way instead: about 5 km each, camp 1 in mist, camp 2 in gold, the last camp at daybreak.)
 - A gap every 45 to 60 m instead of every 25, each in sight three seconds before it, with an easy line of at least 2.1 m past every hard one.
 
 ## Greg's choices (he said "Yes, start" to the picks, which come first, 2026-12-24)

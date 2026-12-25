@@ -45,7 +45,7 @@ body.still .page { transition: none; }
 .ways li em { color: var(--dim); }
 .ways li.at em { color: var(--ink); }
 .ways li em output { min-width: 11rem; }
-.ways li:not(:first-child) em { padding-right: 1.8rem; width: 14.6rem; justify-content: center; padding-left: 1.8rem; }
+.ways li:not([data-id="fight"], [data-id="arena"]) em { width: 14.6rem; justify-content: center; text-align: center; }
 .title p { margin: 3.4vh 0 0; font-size: .95rem; color: rgba(238, 241, 234, .72); text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
 
 /* pause: one column at the left, the frozen picture beside it. Sixteen rows in a fight: they stand closer on a low screen, and scroll if it is lower still */

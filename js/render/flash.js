@@ -47,9 +47,11 @@ export function flashBox(S, x, y, z, r) {
 export class Flashes {
   constructor() { this.max = FLASHES; this.data = new Float32Array(FLASHES * 8); this.rank = new Float32Array(FLASHES); this.n = 0; this.shadow = new Uint8Array(FLASHES); this.mist = new Float32Array(FLASHES); }
   clear() { this.n = 0; }
+  // gain: how bright a fight's fire is just now (stage.fire): by night the eye is wide open, and the same flash would blind it
+  gain = 1;
   // at p, reaching `reach` metres, i times the colour at one metre, from a source `wide` across. eye: a light far off counts less. mist: how much of it the air shows (less of a light right before the lens, or it would veil the picture)
   add(x, y, z, reach, r, g, b, i, wide, eye, shadow = false, mist = 1) {
-    if (i <= 0.004) return; const d2 = (x - eye[0]) ** 2 + (y - eye[1]) ** 2 + (z - eye[2]) ** 2, k = i * reach / (30 + d2); let at = this.n; if (at < this.max) this.n++; else { at = 0; for (let q = 1; q < this.max; q++) if (this.rank[q] < this.rank[at]) at = q; if (this.rank[at] >= k) return; }
+    i *= this.gain; if (i <= 0.004) return; const d2 = (x - eye[0]) ** 2 + (y - eye[1]) ** 2 + (z - eye[2]) ** 2, k = i * reach / (30 + d2); let at = this.n; if (at < this.max) this.n++; else { at = 0; for (let q = 1; q < this.max; q++) if (this.rank[q] < this.rank[at]) at = q; if (this.rank[at] >= k) return; }
     const D = this.data, o = at * 8; D[o] = x; D[o + 1] = y; D[o + 2] = z; D[o + 3] = reach; D[o + 4] = r * i; D[o + 5] = g * i; D[o + 6] = b * i; D[o + 7] = wide; this.rank[at] = k; this.shadow[at] = shadow ? 1 : 0; this.mist[at] = mist * Math.min(1, 0.08 + d2 / 14);
   }
 }

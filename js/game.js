@@ -63,9 +63,10 @@ const rows = [
 ];
 
 // ---------------------------------------------------------------- what there is
+let R = null;
 const canvas = $('view'), hud = new Hud($('osd')), eye = new Eye(), menu = new Menu($('ui'), rows, { pick: id => { if (state === 'result') state = 'pause'; if (id === 'resume') resume(); if (id === 'again') { resume(); again(); } if (id === 'fight' || id === 'free' || id === 'cruise' || id === 'journey') play_(id); if (id === 'camp') { resume(); home(); } if (id === 'river') another(); }, alone: round, play: id => start(startKey || 'keys', startKind || 'keys', id) }), L = { fpv: 0, blur: 0, noise: 0, static: 0, snow: 0 };
 let grow, stage, J, flight, craft, line, sound, state = 'load', dev = 'keys', kind = 'keys', t = 0, last = 0, glitch = 0, ramp = 1, clicked = false, frozen = false, dirty = 0, picks = {}, flick = 0, flickT = 0, gone = false, fight = null, fx, noises, display, held = false;
-const PIECE = 60, HERE = [0, 0]; let R = null, trip = null, posts = null, homeT = 0, beepT = 0, linkT = 0, O = HERE, crafts = {}, best = 0;      // best: the furthest piece of the river
+const PIECE = 60, HERE = [0, 0]; let trip = null, posts = null, homeT = 0, beepT = 0, linkT = 0, O = HERE, crafts = {}, best = 0;      // best: the furthest piece of the river
 if (!S.osd) hud.toggle();
 addEventListener('error', e => console.error('PAGE ' + e.message + ' ' + (e.filename || '') + ':' + e.lineno)); addEventListener('unhandledrejection', e => console.error('PAGE ' + (e.reason && e.reason.stack || e.reason)));
 
@@ -197,7 +198,7 @@ function lens(fpv, dt) {
 function look() { const c = stage.camera; O = R ? stage.follow(eye.p[0], eye.p[2]) : HERE; c.position.set(eye.p[0] - O[0], eye.p[1], eye.p[2] - O[1]); c.quaternion.set(eye.q[0], eye.q[1], eye.q[2], eye.q[3]); if (Math.abs(c.fov - eye.fov) > 0.01) { c.fov = eye.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(); }
 // the light: up the river it goes with the distance, a day from the first camp to the last (js/render/lights.js); every arena has its own (js/grow/arenas.js)
 const bolt = new Lightning(), rumble = (wait, near) => sound?.thunder(wait, near);
-function sky(dt) { const l = stage.look; if (!l) return; if (R) breathe(shine(l, ...hour(-eye.p[2])), R.seed, -eye.p[2]); else { const A = ARENAS[J.arena || 'jungle']; shine(l, A.light); if (A.air) air(l, A.air); } bolt.step(dt, l, rumble); if (sound) { sound.rain = l.rain; sound.night = l.night; } }
+function sky(dt) { const l = stage.look; if (!l) return; if (R) breathe(shine(l, ...hour(-eye.p[2])), R.seed, -eye.p[2]); else { const A = ARENAS[J.arena || 'jungle']; shine(l, A.light); if (A.air) air(l, A.air); } stage.fire = stage.flashes.gain = R ? 1 : l.fire; bolt.step(dt, l, rumble); if (sound) { sound.rain = l.rain; sound.night = l.night; } }
 function draw(dt) {
   view(dt); look(); sky(dt); const on = state === 'play' || state === 'pause' || state === 'result', chase = on && S.view === 'chase'; craft.root.visible = on; craft.seen = chase; if (on) craft.update(dt, flight.pose, flight.quad.mw, O); fx.update(dt, fight, on && !R ? flight : null, eye.p); if (R) { posts.update(dt, R, trip, eye.p, O); if (posts.tick && state === 'play') { const p = posts.tick.p; if (Math.hypot(p[0] - eye.p[0], p[1] - eye.p[1], p[2] - eye.p[2]) < 70) sound.beacon(p); } } stage.render(dt, t);
   if (on && state !== 'result') { hud.update(dt, flight, gate, S.view === 'fpv', fight); display.update(dt, fight, flight, S.view === 'fpv', trip, O); } noises.frame(dt, fight, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', state === 'pause' ? 0 : 1); sound.frame(dt, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', Math.max(L.static, L.snow * 0.55), state === 'pause' ? 0 : 1);

@@ -25,7 +25,7 @@ export const LOOK = {
   mistAll: .019, mistSky: .24, mistSun: .030, shade: 1.6,      // light of the mist everywhere, under open sky, near sunlit places; over 1 deepens the shade under the trees
   key: .41, evLo: .22, evHi: 2.6,             // exposure: brightness aimed for, limits
   contrast: 1.52, colour: 1.26,               // the film curve
-  wind: 1, rain: 0, night: 0,                 // night only tells the sound who sings. The other lights: lights.js
+  wind: 1, rain: 0, night: 0, fire: 1,        // night only tells the sound who sings; fire: how bright flashes and flames are drawn in a fight. The other lights: lights.js
 };
 const QUALITY = {
   high: { scale: 1, min: .6, sun: 8192, STEPS: 28, TAPS: 10, detail: 1, lod: 1, reach: 1, far: 130, density: 1, motes: 1400, rain: 5200, fall: 40, litter: 3, target: 13.2, flashes: 6, steps: 7 },
@@ -41,7 +41,7 @@ export class Stage {
     this.uFrame = g.ubo('Frame', FRAME_VEC4 * 16); this.frame = new Float32Array(FRAME_VEC4 * 4); this.forest = this.round = new Forest(g, HALF); this.roll = this.river = null; this.O = [0, 0]; this.guestCam = new THREE.PerspectiveCamera(); this.guestCam.matrixAutoUpdate = false; this.guestCam.matrixWorldAutoUpdate = false;
     this.fx = { fpv: 1, blur: 1, noise: 1, static: 0, snow: 0 }; this.stats = { gpuMs: 0, cpuMs: 0, tris: 0, calls: 0, scale: 1 }; this.auto = true; this.late = 0; this.scale = 1; this.n = 0; this.world = null; this.guests = [];
     this.vp = new THREE.Matrix4(); this.vpn = new THREE.Matrix4(); this.prev = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.proj = new THREE.Matrix4(); this.eye = [0, 0, 0]; this.eye0 = [0, 0, 0]; this.jit = [0, 0]; this.v3 = new THREE.Vector3(); this.seedN = 0;
-    this.flashes = new Flashes(); this.sparks = new Sparks(g, quality); this.fence = new Fence(g); this.shock = [0, 0, 0, 0];      // what a fight adds: js/fight/fx.js fills them
+    this.flashes = new Flashes(); this.sparks = new Sparks(g, quality); this.fence = new Fence(g); this.fire = 1; this.shock = [0, 0, 0, 0];      // what a fight adds: js/fight/fx.js fills them
     this.mover = { now: new THREE.Matrix4(), was: new THREE.Matrix4(), by: new THREE.Matrix4(), t: new THREE.Matrix4() };      // the one guest that moves by itself (material `moves`): where it is and was
     this.programs(); this.w = this.h = 0; this.resize(canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height); this.fresh = true;
   }

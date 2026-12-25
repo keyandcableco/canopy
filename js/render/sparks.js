@@ -17,6 +17,7 @@ vec3 flashAt(vec3 p, float wide, out vec3 from) { vec3 c = vec3(0.); from = vec3
 
 // ---------------------------------------------------------------- bits
 const bitVS = FRAME + TOOLS + AIR + LIGHT + AT + /* glsl */`
+uniform float uFire;
 layout(location = 0) in vec4 aHead; layout(location = 1) in vec4 aTail; layout(location = 2) in vec4 aCol;      // place, radius | place, kind (and a random part) | colour, cover
 flat out vec4 vEnds, vCol; flat out vec4 vR; flat out vec2 vI; out vec2 vP;
 void main() {
@@ -25,7 +26,7 @@ void main() {
   float kind = floor(aTail.w), px = uRes.y * .5 / uMisc.y; vec2 H = uRes.xy * .5, pa = a.xy / a.w * H, pb = b.xy / b.w * H; float low = kind < .5 ? .85 : kind < 1.5 ? .6 : 1.2, ra = aHead.w * px / a.w, rb = aHead.w * px / b.w, ma = max(ra, low), mb = max(rb, low);
   float fade = kind < .5 ? max(ra / ma, .30) : min(1., ra * ra / (ma * ma)), grow = kind < .5 ? 5. : kind < 1.5 ? 1.7 : 1.; vec2 d = pb - pa; float l = length(d); vec2 u = l > .01 ? d / l : vec2(1., 0.), v = vec2(-u.y, u.x), k = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
   if (kind > 2.5) { pb = pa; grow = 1.; } float R = k.x < 0. ? ma : mb; vP = (k.x < 0. ? pa - u * ma * grow : pb + u * mb * grow) + v * k.y * max(ma, mb) * grow; if (max(ma, mb) * grow > 2. * uRes.y) return;
-  gl_Position = vec4(vP / H, 0., 1.); vEnds = vec4(pa, pb); vR = vec4(ma, mb, aTail.w, atan(u.y, u.x)); vI = 1. / vec2(a.w, b.w); vec3 c = aCol.rgb;
+  gl_Position = vec4(vP / H, 0., 1.); vEnds = vec4(pa, pb); vR = vec4(ma, mb, aTail.w, atan(u.y, u.x)); vI = 1. / vec2(a.w, b.w); vec3 c = aCol.rgb * (kind > .5 && kind < 1.5 ? 1. : uFire);
   if (kind > .5 && kind < 1.5) { vec3 amb, sun, from; airLight(aHead.xyz, amb, sun); c *= amb + sun * .45 + flashAt(aHead.xyz, .1, from) * .6; }
   float T = through_(aHead.xyz); vCol = vec4(c * fade * (kind < .5 || kind > 1.5 ? mix(1., T, .7) : T), aCol.a * fade);
 }`;
@@ -61,6 +62,7 @@ void main() {
   float A = 1. - T; if (A < .004) { o0 = vec4(1.); o1 = vec4(1., 1., 0., 0.); return; } P /= A; N /= A; o0 = vec4(P.x, N.x, P.y, N.y); o1 = vec4(P.z, N.z, A, core / A);
 }`;
 const puffVS = FRAME + TOOLS + AIR + LIGHT + AT + /* glsl */`
+uniform float uFire;
 layout(location = 0) in vec4 aPos; layout(location = 1) in vec4 aTurn; layout(location = 2) in vec4 aTint; layout(location = 3) in vec4 aFire; uniform sampler2D tAir;      // place, radius | turn, tile, thickness, heat | colour, softness where it meets things | colour of the flame, spare
 flat out vec3 vAmb, vSun, vSunD, vFl, vFlD, vMist, vFire; flat out vec4 vK; out vec3 vUV2;
 void main() {
@@ -68,7 +70,7 @@ void main() {
   vec3 f = e / d, X = normalize(cross(f, uRY.xyz)), Y = cross(X, f); float c = cos(aTurn.x), s = sin(aTurn.x); vec3 R = X * c + Y * s, U = Y * c - X * s, p = aPos.xyz + (R * k.x + U * k.y) * aPos.w; vec4 h = uVPn * vec4(p, 1.); gl_Position = vec4(h.xy, 0., h.w);
   float tile = floor(aTurn.y); vUV2 = vec3((vec2(mod(tile, 4.), floor(tile / 4.)) + (k * .5 + .5) * .97 + .015) * .25, w);
   vec3 amb, sun, from; airLight(aPos.xyz, amb, sun); vFl = flashAt(aPos.xyz, max(.24, aPos.w * .45), from) * aTint.rgb * .30; vFlD = vec3(dot(from, R), dot(from, U), -dot(from, f)); vSunD = vec3(dot(uSun.xyz, R), dot(uSun.xyz, U), -dot(uSun.xyz, f)); vAmb = amb * aTint.rgb * .62; vSun = sun * aTint.rgb * (.20 + .42 * pow(max(0., dot(uSun.xyz, f)), 3.));
-  float T = through_(aPos.xyz); vec4 m = uVPn * vec4(aPos.xyz, 1.); vMist = textureLod(tAir, clamp(m.xy / m.w * .5 + .5, .02, .98) * uUV.xy, 0.).rgb * (1. - T); vFire = aFire.rgb * mix(1., T, .6); vK = vec4(aTurn.z * smoothstep(.12, .12 + min(1.4, aPos.w * 2.2), d), aTurn.w, max(.05, aPos.w * aTint.w), T);
+  float T = through_(aPos.xyz); vec4 m = uVPn * vec4(aPos.xyz, 1.); vMist = textureLod(tAir, clamp(m.xy / m.w * .5 + .5, .02, .98) * uUV.xy, 0.).rgb * (1. - T); vFire = aFire.rgb * mix(1., T, .6) * uFire; vK = vec4(aTurn.z * smoothstep(.12, .12 + min(1.4, aPos.w * 2.2), d), aTurn.w, max(.05, aPos.w * aTint.w), T);
 }`;
 const puffFS = FRAME + /* glsl */`
 uniform sampler2D tA, tB, tLin; flat in vec3 vAmb, vSun, vSunD, vFl, vFlD, vMist, vFire; flat in vec4 vK; in vec3 vUV2; out vec4 o;
@@ -117,11 +119,11 @@ export class Sparks {
       if (x1 > x0 && y1 > y0) {
         x0 >>= 1; y0 >>= 1; x1 = x1 + 1 >> 1; y1 = y1 + 1 >> 1; g.bind(B.smear, w / 2, h / 2); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, x0 - 1), Math.max(0, y0 - 1), x1 - x0 + 2, y1 - y0 + 2); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.scissor(x0, y0, x1 - x0, y1 - y0);      // one more all round: the way up to full size looks at neighbours
        
-        g.use(p.puff); S.sun.bindLight(S.assets.env); g.tex('tAir', air); g.tex('tA', this.A); g.tex('tB', this.B); g.tex('tLin', T.lin); this.send(this.pv, D, this.nPuffs * PF); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nPuffs);
+        g.use(p.puff); g.f1('uFire', S.fire); S.sun.bindLight(S.assets.env); g.tex('tAir', air); g.tex('tA', this.A); g.tex('tB', this.B); g.tex('tLin', T.lin); this.send(this.pv, D, this.nPuffs * PF); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nPuffs);
         g.bind(B.blur, w, h); gl.scissor(x0 * 2, y0 * 2, (x1 - x0) * 2, (y1 - y0) * 2); g.use(p.lay); g.f4('uNear', a, b, 0, 0); g.tex('tDepth', T.depth); g.tex('tLin', T.lin); g.tex('tSmoke', T.smear); g.full(); gl.disable(gl.SCISSOR_TEST);
       }
     }
-    if (this.nBits) { g.bind(B.blur, w, h); g.use(p.bit); S.sun.bindLight(S.assets.env); g.f4('uNear', a, b, 0, 0); g.tex('tDepth', T.depth); g.tex('tNoise', S.assets.noise); this.send(this.bv, this.bits, this.nBits * BF); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nBits); }
+    if (this.nBits) { g.bind(B.blur, w, h); g.use(p.bit); g.f1('uFire', S.fire); S.sun.bindLight(S.assets.env); g.f4('uNear', a, b, 0, 0); g.tex('tDepth', T.depth); g.tex('tNoise', S.assets.noise); this.send(this.bv, this.bits, this.nBits * BF); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nBits); }
     gl.bindVertexArray(null); gl.disable(gl.BLEND);
   }
   send(v, data, n) { const gl = this.gl; gl.bindVertexArray(v.v); gl.bindBuffer(gl.ARRAY_BUFFER, v.b); gl.bufferData(gl.ARRAY_BUFFER, v.bytes, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, n); }

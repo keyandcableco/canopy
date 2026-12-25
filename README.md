@@ -4,7 +4,7 @@ Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines l
 
 ![The title and the river](lab/long-range/pictures/cruise-2026-12-24.jpg)
 
-Four ways to play: a dogfight against one rival, free flight in the same patch of jungle, the journey up the river, and Cruise. Different places and light along the river, and a gap run, come next (`LONG-RANGE.md`).
+Four ways to play: a dogfight against one rival, free flight in the same patch of jungle, the journey up the river, and Cruise. A gap run comes next (`LONG-RANGE.md`).
 
 ## Play
 
@@ -39,7 +39,7 @@ It opens full screen on the NVIDIA card, on whichever screen has the higher refr
 | Send a missile | E | left trigger | C1 on the DJI controller, or by itself |
 | Auto-lock on and off | L | L on the keyboard | L on the keyboard |
 
-On the title, up and down choose between the dogfight, free flight, the journey and Cruise, left and right the rival. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
+On the title, up and down choose between the dogfight, free flight, the journey and Cruise, left and right the rival, or the arena. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
 
 Propellers, camera tilt, stick mode and sound are in the pause menu. A game pad starts in Mode 2 on the web page and in Mode 3 when Canopy runs on your own computer. A radio must show its throttle at the bottom once before it may fly.
 
@@ -52,6 +52,8 @@ First to 3, 5 or 10. The rival comes in three kinds: the Rookie, the Veteran (ge
 - **Guns overheat.** Shoot in bursts. The rival's eye swells before it fires.
 - **On a radio without a missile button** the missiles go by themselves too.
 - **Crash within four seconds of being hit** and it counts as shot down. Any other crash costs no point.
+
+**Four arenas**, on the title, in the pause menu and after a fight: the jungle in the morning, the flooded wood by moonlight (water ends a flight), the gorge in a storm (rock between the ways; the hard route goes over it), and the hall of giants in the last sun. Free flight uses the same one.
 
 In the pause menu: the rival, what damage does (parts break, or a plain health bar), how many points win, auto-lock, and whether the guns fire by themselves. Rival, damage and points count from the next fight on.
 
@@ -67,6 +69,10 @@ Up the river in the long-range seven-inch, camp by camp. The first river has 36 
 - **Camps.** Every twelfth stop is a deck over the stream. Come down on it, or hover just over it, for a fresh pack.
 - **A crash** costs the last 100 to 200 metres, and the pack is what it was there. **An empty pack** puts you back at the last camp with a full one. Lit masts stay lit.
 - **In the pause menu:** back to the camp, start again (all masts dark), and after the third camp another river (Cruise goes there too).
+
+## Along the river
+
+Every few hundred metres is another kind of place, never the same twice running, with quiet water between: a flooded wood, a gorge, a hall of giants, a thicket, a clearing, a hall of figs, and a fallen giant you can fly along, under, or through. The light goes through a day on the way from the first camp to the last: morning, mist, a storm, gold, then the moon.
 
 ## Cruise
 
@@ -91,6 +97,7 @@ There are 39 gaps on three routes. The easy one is a loop: the next gap is alway
 - `DEV.md`: how the parts fit together, and the look to aim for.
 - `js/const.js`: the sun, the size of the jungle, the seed. Another seed is another jungle (`index.html?seed=3`); check it with `node tools/test-grow.mjs --seed 3`.
 - `js/render/stage.js`, `LOOK`: sunlight, mist, exposure, colour.
+- `js/render/lights.js`, `LIGHTS`: the five lights. `js/grow/places.js`, `PLACES`: the places along the river. `js/grow/arenas.js`: the arenas; check one with `node tools/test-grow.mjs --arena gorge`.
 - `js/fight/fight.js`, `RULES` and `RIVALS`: guns, missiles, and how good each rival is. Check a change with `node tools/test-fight.mjs`.
 - `js/fight/noises.js`, `MIX`: how loud each sound of the fight is.
 - `js/journey/journey.js`, `TUNE`: how big the pack is, how long a lamp takes, when the snow begins. `js/journey/link.js`: how far the picture reaches. Check a change with `node tools/test-journey.mjs`.

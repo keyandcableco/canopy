@@ -5,7 +5,7 @@ jungle to fly through, no enemies yet. If it isn't beautiful and smooth, we chan
 
 Plain JavaScript modules and three.js r160 (`vendor/three.module.min.js`), WebGL2 only (no WebGPU on this laptop), no build step, no npm packages. The flight code comes from `~/sky-sticks`.
 Run: `/usr/bin/python3 serve.py --open` (port 8794) starts Chrome on the NVIDIA card, on the screen with the highest refresh rate, and stops when the window is shut. How to play and what to change: `README.md`.
-The long-range modes are planned in `LONG-RANGE.md`: Cruise and the journey are built, the gap run is not (studies and prototypes in `lab/long-range/`).
+The long-range modes are planned in `LONG-RANGE.md`: Cruise, the journey, and the places and light along the river are built, the gap run is not (studies and prototypes in `lab/long-range/`).
 
 ## Greg decided (2026-12-24)
 - Real quad physics with a bit more power than life. Solo first. Both kinds of damage later (hits knock out a prop or the video feed; or a plain health bar), as a choice.
@@ -48,7 +48,7 @@ Nothing random at run time in the world: `growJungle` takes a seed and gives the
 ### bake → assets/
 `assets/assets.json`:
 ```js
-{ surfaces: { forest_leaves_02: { size: 2.0 /* metres one repeat covers */, diff: 'surf/x_diff.jpg', nor: 'surf/x_nor.jpg', arh: 'surf/x_arh.jpg' }, ... },   // the six surfaces. nor: OpenGL normals. arh: R ambient occlusion, G roughness, B height
+{ surfaces: { forest_leaves_02: { size: 2.0 /* metres one repeat covers */, diff: 'surf/x_diff.jpg', nor: 'surf/x_nor.jpg', arh: 'surf/x_arh.jpg' }, ... },   // eight surfaces, the last two rock. nor: OpenGL normals. arh: R ambient occlusion, G roughness, B height
   species: { fern_02: { diff: 'plants/fern_02_diff.webp' /* RGBA, colour bled out under the cut-out edge, alpha scaled per mip not needed */, nor: '..._nor.webp', arh: '..._arh.webp' /* R AO, G roughness, B how much light comes through: 0 bark, 1 thin leaf */, leaf: true }, ... },
   meshes: { fern_02_a: { species: 'fern_02', group: 'fern', lo: [x,y,z], hi: [x,y,z], lods: [ { tris, dist /* use it from this many metres on, at scale 1 */, v: [first vertex, count], i: [first index, count] }, ... ] }, ... },
   bin: 'meshes.bin', layout: { pos: [byte offset], nor: [..], uv: [..], col: [..], idx: [..] },      // whole file: pos Float32 x3, nor Int8 x4 (normalised, w 0), uv Float32 x2, col Uint8 x4, idx Uint32 (indices count from the mesh's own first vertex)
@@ -160,7 +160,7 @@ The round jungle and the dogfight stay exactly as they are: same picture, same h
 **Limits.** Room for one piece on the card (rolling.js): 320,000 corners, 1,400,000 indices, 16,384 plants, 1,009 ground points across, 4,096 bark and 4,096 plant cells; today's largest has about 191,000, 816,000, 9,300 and 669. One that is too big warns and loses what does not fit.
 `R.height()` where no piece stands is right but slow (20 to 40 ms the first time in a piece): ask `R.ready(z)` first in anything that runs every frame.
 A tree may know its neighbours only while it grows (`t.nb`, cleared in piece.js `wood()`): kept, they chain the whole river together in memory.
-A character for a stretch of land (a gorge, a hall) goes in as `mood(z, usual)` to `Country` and `Grower`; a function cannot be posted to the worker, so river.js and river-worker.js will have to agree on it by name.
+What a stretch of land is like comes from the seed and the place alone (js/grow/places.js, see "Places and light"), so the page and the worker know it without telling each other.
 
 **Budget** on this laptop: 60 frames a second at 25 m/s, no frame over 33 ms, main thread under 4 ms, the worker under half a core, card memory under 2.5 GB and flat over 20 km.
 
@@ -182,6 +182,23 @@ Built 2026-12-24. The same river with masts to light, a link that breaks up, a p
 - **After the last camp** (`J.free`) there is no link, pack or goal. The river goes on.
 - `node tools/test-journey.mjs [--long] [--seed 7]` checks all of it. A river may only go into `RIVERS` (js/game.js) after it passed with `--long`.
 - `view.html?river=1&k=12` with `--do "MAST(1, back, side, up)"` takes a picture at a mast or camp; `LIT = false` before it lets the lamp blink.
+
+## Places and light (long range), step 4
+Built 2026-12-24/25. Every 210 to 320 m of river is a place of its own, with 48 to 74 m of quiet water between, and the light goes through a day from the first camp to the last. The best places are arenas for the dogfight.
+
+| Part | Files |
+|---|---|
+| which place where | js/grow/places.js: `stretch(seed, metres)` (name, from, to, mid), `share(place, metres)` (0..1, how much of it), `PLACES` (what each changes in the land, gaps and trees). Seven, never the same twice running: flooded, gorge, hall, thicket, clearing, fallen, figs |
+| how it is grown | js/grow/country.js `mood(z)` mixes a place into the usual numbers; `rock()` (a gorge's walls), `glade()` (a clearing), gaps of make `hollow` (P.hollow in windows.js: a fallen giant one flies through); `growSlings` in vines.js (lianas across a gorge) |
+| rock | `rock_face_03` and `mossy_rock` (Poly Haven, CC0), layers 6 and 7; `wall()` and `steep` in `groundFS` (forest-glsl.js): laid on from the side wherever the ground is steep. Compiled with `RIVER` or `ROCK` only, so today's round jungle doesn't pay for it |
+| light | js/render/lights.js: `LIGHTS` (morning, mist, storm, gold, moon: what each changes in `LOOK`), `hour(metres)` (one light every 5,184 m, the last 40% of it sliding into the next), `breathe` (each place's own air), `Lightning`. Rain is drawn after the smoothing and the motion blur (`rainVS` in air.js), which would wipe it away |
+| sound | `rain`, `night`, `thunder()` in js/sound.js: crickets and frogs by night, hardly a bird in the rain |
+| arenas | js/grow/arenas.js: name, light and what is different; `growJungle({ arena })`, `Land.other`, `Land.rock` (rock wherever there is no stream and no easy or middle route: a net of canyons), `Land.deck` (ground or water). Row `arena` in js/game.js, on the title and after a fight too |
+
+- **`arena: 'jungle'` is the round jungle as it always was**, to the same hash. Whatever is changed for the others must leave every random draw of it alone: `node tools/test-grow.mjs` has to end on 21708fc.
+- `node tools/test-grow.mjs --arena gorge` and `node tools/test-fight.mjs --arena gorge` check the others. The rivals were tuned in the jungle; elsewhere the test lets a fight lean a little further.
+- Pictures: `view.html?q=high&arena=flooded` (in its own light), `&light=storm` or `LIGHT('moon')` in a `--do` for any light anywhere, `&light=day` for what it is so far up the river.
+- A new place: numbers in `PLACES`, its air in `AIR` (lights.js), then `test-river --long` and `test-journey --long` for every seed in `RIVERS`, because the whole river after the change is another.
 
 ## Pictures and timing
 **How sharp the picture is drawn** (`govern` in js/render/stage.js, `GpuClock` in js/render/gl.js; found 2026-12-24): `stats.gpuMs` counts the time the card waits for the processor to send plants and ground. At a small picture that is most of it: it read 13 to 14 ms at 60% size with the card 42% busy (`nvidia-smi`), so the picture stayed soft for good, in Cruise after about 3 km. Renewing buffers and textures changed nothing. So the frame is timed in two parts, and the first counts for at most 0.8 of the second (`px`) as long as no frames come late. Since then 90 to 100% over 6 km of river at 60 fps, 97 to 100% in the dogfight, with the card at 85 °C.
