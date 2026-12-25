@@ -4,7 +4,7 @@ Checks each file against the size and md5 Poly Haven publishes. Safe to run agai
 import concurrent.futures as cf, hashlib, json, os, subprocess
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scans')
 MODELS = 'fern_02 anthurium_botany_01 calathea_orbifolia_01 pachira_aquatica_01 periwinkle_plant shrub_02 shrub_03 shrub_04 shrub_sorrel_01 weed_plant_02 root_cluster_01 root_cluster_02 single_root dead_tree_trunk dead_tree_trunk_02 rock_moss_set_01 rock_moss_set_02 boulder_01 moss_01 dry_branches_medium_01'.split()
-SURFACES = 'bark_brown_02 japanese_camphor_bark bark_willow_02 forest_leaves_02 forest_ground_04 brown_mud_leaves_01'.split()
+SURFACES = 'bark_brown_02 japanese_camphor_bark bark_willow_02 forest_leaves_02 forest_ground_04 brown_mud_leaves_01 rock_face_03 mossy_rock'.split()
 SKIES = ['mossy_forest']
 RES = '2k'
 ALPHA = {'Alpha': 1, 'leaves_alpha': 1, 'opacity': 1}
