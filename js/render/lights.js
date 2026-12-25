@@ -1,0 +1,32 @@
+// Canopy — js/render/lights.js: the five lights: morning, mist, storm, gold and moon. The sun never moves (the light holes in the crowns were grown for where it stands): a light is only other numbers in stage.look.
+// Up the river they come one after the other, a day long as the whole journey, each sliding slowly into the next; an arena of the round jungle has one of its own.
+//
+//   shine(stage.look, 'moon')              one light                    shine(stage.look, 'storm', 'gold', .3)      part of the way from one to the next
+//   shine(stage.look, ...hour(metres))     as it is that far up the river
+import { LOOK } from './stage.js';
+
+// what each light changes in LOOK (stage.js). rain: 0..1, night: 0..1 (for the sound: who sings)
+export const LIGHTS = {
+  morning: {},
+  mist: { sun: [6.5, 6.1, 5.3], sunMist: 1.5, sky: [3.4, 3.65, 3.75], fog: .040, fogH: 8, fogAll: .0042, mistSky: .27, contrast: 1.42, colour: 1.12, wind: .5 },
+  storm: { sun: [.55, .60, .66], sunMist: .6, sky: [1.55, 1.80, 2.0], leak: .50, fog: .012, fogH: 30, fogAll: .0056, mistAll: .034, mistSky: .27, key: .40, evHi: 3.2, contrast: 1.50, colour: 1.08, wind: 3.2, rain: 1 },
+  gold: { sun: [25, 13.2, 5.9], sunMist: 2.3, sky: [2.1, 2.0, 2.35], leak: .25, fogAll: .0025, contrast: 1.52, colour: 1.18, wind: .8 },
+  moon: { sun: [.62, .95, 1.45], sunMist: 2.6, sky: [.045, .075, .135], leak: .036, fogAll: .0027, mistAll: .045, key: .25, evHi: 4.2, contrast: 1.36, colour: .95, wind: .7, night: 1 }
+};
+export const DAY = Object.keys(LIGHTS), HOUR = 5184, SLIDE = .4;      // metres of river to one light (five of them are the way from the first camp to the last), and how much of that slides into the next
+
+const AS = ['rain', 'night'], FULL = Object.fromEntries(DAY.map(n => [n, { ...LOOK, ...LIGHTS[n] }]));
+// between two lights every number goes by its ratio, so that a bright one does not drown the way to a dark one; rain and night may be 0 and go straight
+const mid = (a, b, k) => a === b ? a : a * (b / a) ** k;
+export function shine(look, a, b = a, k = 0) { const A = FULL[a], B = FULL[b]; for (const n in A) { const u = A[n], v = B[n]; if (typeof u === 'number') look[n] = AS.includes(n) ? u + (v - u) * k : mid(u, v, k); else { if (look[n] === LOOK[n]) look[n] = [...u]; for (let i = 0; i < 3; i++) look[n][i] = mid(u[i], v[i], k); } } return look; }
+// which light it is so far up the river: [one, the next, how far towards it]
+export function hour(m) { const t = Math.max(0, m) / HOUR, i = Math.floor(t), k = Math.max(0, (t - i - 1 + SLIDE) / SLIDE), n = DAY.length; return [DAY[i % n], DAY[(i + 1) % n], k * k * (3 - 2 * k)]; }
+
+// lightning far off, only while it rains hard: a flash or two over the crowns, and thunder(seconds until one hears it, how near 0..1) for whoever makes the sound
+export class Lightning {
+  constructor() { this.wait = 6; this.t = 9; this.near = 0; this.twice = 0; }
+  step(dt, look, thunder) {
+    if (look.rain < .5) { this.t = 9; return; } this.t += dt; if ((this.wait -= dt) < 0) { this.wait = 14 + Math.random() * 22; this.t = 0; this.near = Math.random(); this.twice = .13 + Math.random() * .12; thunder?.(.7 + (1 - this.near) * 3, this.near); }
+    const t = this.t, on = t < 1.2 ? Math.exp(-t * 9) + (t > this.twice ? .7 * Math.exp(-(t - this.twice) * 6) : 0) : 0; if (on < .01) return; const f = 1 + on * (1.2 + 2.2 * this.near) * (look.rain - .5) * 2; look.sky[0] *= f; look.sky[1] *= f * 1.02; look.sky[2] *= f * 1.08;
+  }
+}

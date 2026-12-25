@@ -146,7 +146,7 @@ export class Forest {
     if (this.fall) { g.use(this.pFall); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, this.fall * 6); }
     gl.bindVertexArray(null);
   }
-  surfaces() { const { g, A } = this; g.tex('tSurf', A.surf); g.tex('tSurfN', A.surfN); g.tex('tNoise', A.noise); g.tex('tMoss', A.moss); const t = A.tile, u = this.g.P.u.uTile; if (u) this.gl.uniform4fv(u, this.tiles ||= new Float32Array([...t, 1, 1])); }
+  surfaces() { const { g, A } = this; g.tex('tSurf', A.surf); g.tex('tSurfN', A.surfN); g.tex('tNoise', A.noise); g.tex('tMoss', A.moss); const t = A.tile, u = this.g.P.u.uTile; if (u) this.gl.uniform4fv(u, this.tiles ||= new Float32Array([...t, 1, 1].slice(0, 8))); }
 
   // once: everything into the sun map (already bound by the caller)
   drawShadow(level) {

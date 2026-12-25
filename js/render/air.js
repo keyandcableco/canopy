@@ -56,4 +56,13 @@ void main() {
   vec3 d = p - uCam.xyz; float l = length(d); gl_Position = uVP * vec4(p, 1.); float c = dot(d / l, uSun.xyz), size = mix(.0018, .0042, r * r) * uRes.y * .5 / (uMisc.y * l), px = max(size, 1.35); vec3 q = sunUV(fold(p)); float s = q.z <= 0. ? 1. : textureLod(tSun, q, 0.);
   float a = s * min(1., size * size / (px * px)) * smoothstep(B * .5, B * .3, l) * smoothstep(.15, .5, l); vC = vec4(uSunE.rgb * (.10 + 1.5 * pow(max(c * .5 + .5, 0.), 8.)), a); gl_PointSize = px * 1.6; if (a < .004) gl_Position = vec4(2., 2., 2., 1.);
 }`;
+// rain: streaks in a box that wraps round the camera, as long as a drop falls while the shutter is open, seen from a camera that moves too. Thick where the sky is open, single drops off the leaves elsewhere
+export const rainVS = FRAME + TOOLS + AIR + LIGHT + /* glsl */`
+uniform vec4 uRain; out vec4 vC; float h1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
+void main() {
+  int k = gl_VertexID >> 1; float i = float(k), near = float(k % 3 == 0), B = mix(256. / 12., 256. / 32., near), r = h1(i + 7.), t = uCam.w; vec3 v = vec3(1.3 + r, -8.2 - 1.6 * r, .5), p = vec3(h1(i + 1.), h1(i + 2.), h1(i + 3.)) * B + v * t; p = uCam.xyz + mod(p - uCam.xyz, B) - B * .5;
+  vec3 c = clamp((uCam.xyz - uCam0.xyz) / max(uUV.w, .004), -45., 45.); float l = distance(p, uCam.xyz), o = skyOpen(fold(p)); vec3 q = p; if ((gl_VertexID & 1) == 1) p -= (v - c) * .0125;
+  gl_Position = uVP * vec4(p, 1.); float px = .0030 * uRes.y * .5 / (uMisc.y * l), a = smoothstep(.08, .45, o + r * .16) * min(1., px) * smoothstep(B * .5, B * .3, l) * smoothstep(.3, .9, l); vC = vec4(uSkyE.rgb * (.55 + 1.1 * o) * uRain.x, a); if (a < .01) gl_Position = vec4(2., 2., 2., 1.);
+}`;
+export const rainFS = /* glsl */`in vec4 vC; out vec4 o; void main() { o = vec4(vC.rgb * vC.a, 0.); }`;
 export const moteFS = /* glsl */`in vec4 vC; out vec4 o; void main() { vec2 q = gl_PointCoord * 2. - 1.; float a = max(0., 1. - dot(q, q)); o = vec4(vC.rgb * a * a * vC.a, 0.); }`;

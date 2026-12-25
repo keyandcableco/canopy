@@ -188,14 +188,24 @@ Mat lay(int l, vec2 x, float k) {
   vec4 A = textureGrad(tSurf, vec3(x + a, L), dx, dy), B = textureGrad(tSurf, vec3(x + b, L), dx, dy); f = (f - .3) * 2.5; float w = smoothstep(0., 1., f + (B.a - A.a) * 1.6 * f * (1. - f) * 2.);
   vec4 C = textureGrad(tSurfN, vec3(x + a, L), dx, dy), E = textureGrad(tSurfN, vec3(x + b, L), dx, dy); vec4 d = mix(A, B, w), m = mix(C, E, w); return Mat(d.rgb, d.a, m.xy * 2. - 1., m.a, m.b);
 }
+#ifdef RIVER
+// rock, laid on from the side (s: how much of it from the east, how much from the south), so that it isn't drawn out down a wall. dn: what its relief does to the normal
+Mat wall(int l, vec2 s, vec3 N, float k, out vec3 dn) {
+  float e = PER(1. / 2.8); Mat a, b; a = b = Mat(vec3(0.), 0., vec2(0.), 0., 0.); if (l == 7) e = PER(1. / 3.1); if (s.x > .04) a = lay(l, vec2(vP.z, -vP.y) * e, k); if (s.y > .04) b = lay(l, vec2(vP.x, -vP.y) * e + .43, k); s = step(.04, s) * s; s /= s.x + s.y;
+  dn = (vec3(0., 0., 1.) - N * N.z) * a.n.x * s.x + (vec3(1., 0., 0.) - N * N.x) * b.n.x * s.y + (vec3(0., 1., 0.) - N * N.y) * (a.n.y * s.x + b.n.y * s.y); return Mat(a.c * s.x + b.c * s.y, a.h * s.x + b.h * s.y, vec2(0.), a.r * s.x + b.r * s.y, a.ao * s.x + b.ao * s.y);
+}
+#endif
 void main() {
   fade(vP);
-  vec2 x = vP.xz; vec3 N = normalize(vN), v = uCam.xyz - vP; float far = length(v);
+  vec2 x = vP.xz; vec3 N = normalize(vN), v = uCam.xyz - vP; float far = length(v), steep = 0.;
   vec4 n0 = texture(tNoise, x * PER(.017)), n1 = texture(tNoise, x * PER(.11) + .3), n2 = texture(tNoise, x * PER(.73));
   vec4 w = vC; w += (n1 - .5) * .45 + (n2 - .5) * .25; w = clamp(w, 0., 1.); w.a = clamp(vC.a + (n1.a - .5) * .3, 0., 1.);
   float k = texture(tNoise, x * PER(.031)).g, near = smoothstep(9., 3., far); slide = near > 0. ? -v.xz / far / max(v.y / far, .28) * .055 * near : vec2(0.);
   // litter lies on mud, moss and seedlings grow through both: whichever is higher wins. A layer that can't win here isn't read at all.
   vec3 base = vec3(w.r * 1.1, w.g * .95 + .12, w.b * 1.15 - .12), rise = vec3(.55, .35, .5); float floor_ = max(base.x, max(base.y, base.z)) - .16; Mat a, b, c; a = b = c = Mat(vec3(0.), 0., vec2(0.), 1., 1.);
+#ifdef RIVER
+  steep = smoothstep(.80, .60, N.y + (n1.g - .5) * .26 + (n2.r - .5) * .1); if (steep > .99) base = vec3(-9., -9., 0.), floor_ = 1.;
+#endif
   if (base.x + rise.x > floor_) a = lay(3, LEAVES, k); if (base.y + rise.y > floor_) b = lay(4, MUD, k); if (base.z + rise.z > floor_) c = lay(5, EARTH, k);
   float ha = base.x + a.h * rise.x, hb = base.y + b.h * rise.y, hc = base.z + c.h * rise.z, top = max(ha, max(hb, hc)) - .16; vec3 g = max(vec3(ha, hb, hc) - top, 0.); g /= g.x + g.y + g.z;
   // the scans were made in dry daylight; a rainforest floor is darker, browner and wet
@@ -203,10 +213,20 @@ void main() {
   // litter lies in drifts and rots in patches: strong light and dark from a hand's width to a few metres, which is what the eye still sees from the air
   float drift = texture(tNoise, x * PER(.37) + .6).b, crumb = texture(tNoise, x * PER(3.1)).g; ca *= mix(.5, 1.45, smoothstep(.25, .75, n1.g)) * mix(.45, 1.45, crumb) * mix(.6, 1.35, smoothstep(.3, .7, drift)); cb *= mix(.6, 1.3, drift); vec3 col = ca * g.x + cb * g.y + cc * g.z; col *= mix(.68, 1.22, n0.g) * mix(vec3(1.08, .98, .86), vec3(.92, 1., .96), n0.b);
   vec2 nn = a.n * g.x * 1.25 + b.n * g.y + c.n * g.z * 1.1; float ao = dot(g, vec3(a.ao, b.ao, c.ao)), r = dot(g, vec3(a.r, b.r, c.r)), h = dot(g, vec3(a.h, b.h, c.h));
+  vec3 dn = vec3(0.);
+#ifdef RIVER
+  if (steep > 0.) {
+    slide = vec2(0.); vec2 s = pow(abs(N.xz), vec2(6.)); s /= s.x + s.y; float side = dot(vP.xz, vec2(.71, .71)), kk = texture(tNoise, vec2(side * PER(.021), vP.y * .035)).g, big = texture(tNoise, vec2(side * PER(.04) + .3, vP.y * .06)).r, stain = texture(tNoise, vec2(side * PER(.31), vP.y * .021)).b, streak = texture(tNoise, vec2(side * PER(1.3), vP.y * .05)).a;
+    // bare stone where it stands steep and dry, the overgrown kind low down, on the ledges and in patches
+    float old = smoothstep(.42, .60, big + (4. - vP.y) * .022 + (N.y - .3) * .55 + (stain - .5) * .35); vec3 da = vec3(0.), db = vec3(0.); Mat p, q; p = q = Mat(vec3(0.), 0., vec2(0.), 0., 0.); if (old < .98) p = wall(6, s, N, kk, da); if (old > .02) q = wall(7, s, N, kk, db); old = clamp(old + (q.h - p.h) * 1.4 * old * (1. - old) * 2., 0., 1.);
+    vec3 rock = mix(p.c, q.c, old) * mix(.72, 1.25, big) * mix(.42, 1.12, smoothstep(.28, .62, stain)) * mix(.8, 1.1, streak); float rh = mix(p.h, q.h, old), on = clamp(steep * 1.7 - .35 + (rh - h) * .5, 0., 1.);
+    col = mix(col, rock, on); r = mix(r, mix(mix(p.r, q.r, old), .34, smoothstep(.45, .25, stain) * .8), on); ao = mix(ao, mix(p.ao, q.ao, old), on); h = mix(h, rh, on); nn *= 1. - on; dn = mix(da, db, old) * on * 1.25; w.a *= 1. - .75 * on;
+  }
+#endif
   float wet = clamp(w.a * 1.25 - .15 + (.5 - h) * .5, 0., 1.); col *= mix(1., .45, wet); r = mix(r, mix(.42, .16, smoothstep(.6, 1., wet)), wet * .9); nn *= 1. - .55 * smoothstep(.7, 1., wet);
   float under = clamp((uUV.z - vP.y) * 3., 0., 1.); col *= mix(vec3(1.), vec3(.55, .50, .38), under); r = mix(r, .9, under);
   // world-aligned uv: the tangent frame is simply east and south
-  vec3 T = normalize(vec3(1., 0., 0.) - N * N.x), B = normalize(vec3(0., 0., 1.) - N * N.z); vec3 n = normalize(N + (T * nn.x - B * nn.y) * mix(1.15, .5, smoothstep(20., 60., far)));
+  vec3 T = normalize(vec3(1., 0., 0.) - N * N.x), B = normalize(vec3(0., 0., 1.) - N * N.z); vec3 n = normalize(N + (T * nn.x - B * nn.y) * mix(1.15, .5, smoothstep(20., 60., far)) + dn);
   put(col, mix(ao, 1., .15), n, clamp(r, .12, 1.), 0.);
 }`;
 

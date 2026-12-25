@@ -31,3 +31,15 @@ export function growVines(seed, { land, skin, grove, keep, trees, name = 'vines'
   }
   return hang;
 }
+
+// across a gorge: lianas from wall to wall, some with a thinner one beside them, and tufts that hang over the edges. C: the country, k: the piece. Returns where more may hang: [x, y, z, how likely]
+export function growSlings(seed, { skin, keep, C, k, L }) {
+  const r = rng(seed, 'slings:' + k), h = C.height, hang = [], wall = (z, y, s) => { const m = C.at(z)[0]; for (let d = 3; d < 24; d += 0.25) if (h(m + s * d, z) > y) return m + s * d; return null; };
+  for (let i = 0; i < 11; i++) {
+    const z = -(k + r()) * L, G = C.mood(z).gorge; if (G < 9) continue; const y0 = r.in(4.5, G * 0.93), y1 = Math.min(G * 0.95, Math.max(4, y0 + r.in(-4, 4))), za = z + r.in(-3, 3), zb = z + r.in(-3, 3), a = wall(za, y0, -1), b = wall(zb, y1, 1); if (a === null || b === null) continue; const D = b - a, sag = D * r.in(0.04, 0.24);
+    for (let two = r() < 0.45 ? 2 : 1; two > 0; two--) { const q = (0.014 + 0.05 * r() * r()) * (two > 1 ? 0.5 : 1), f = r() * 99, n = Math.ceil(D / 0.9), M = [], low = sag * (two > 1 ? r.in(1.1, 1.5) : 1); let ok = true; for (let j = 0; j <= n && ok; j++) { const t = j / n, w = Math.sin(Math.PI * t) * 0.4, p = [lerp(a - 0.35, b + 0.35, t), lerp(y0, y1, t) - low * 4 * t * (1 - t) + skin.nz.n3(j * 0.22, f, 0) * w * 0.5, lerp(za, zb, t) + skin.nz.n3(j * 0.22, f, 9) * w, q]; if (keep.d(p[0], p[1], p[2]) < q + 0.35) ok = false; M.push(p); }
+      if (!ok) continue; skin.tube(M, { sides: q > 0.036 ? 6 : 5, surf: 2, knob: 0.12, twist: 0.8, solid: q > 0.0125 ? 'hard' : null, swayMid: 1, sway1: 0.3, epi: 1.5, what: 'vines', step: () => 0.8 }); for (let j = 2; j < n - 1; j++) if (r() < 0.35) hang.push([M[j][0], M[j][1], M[j][2], 0.8]); }
+  }
+  for (let i = 0; i < 90; i++) { const z = -(k + r()) * L, G = C.mood(z).gorge; if (G < 5) continue; const s = r.sign(), y = r.in(0.3, 0.98) * G, x = wall(z, y, s); if (x !== null) hang.push([x - s * 0.3, y, z, 1]); }
+  return hang;
+}

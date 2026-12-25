@@ -11,7 +11,7 @@ import { Country, L, WIDE, REACH } from './country.js';
 import { Skin } from './skin.js';
 import { Grove } from './trees.js';
 import { Glazier, measure } from './windows.js';
-import { growVines } from './vines.js';
+import { growVines, growSlings } from './vines.js';
 import { Garden, STAND_IN } from './plants.js';
 import { cutShafts, SunMap, skyStrip } from './light.js';
 import { hash } from './hash.js';
@@ -34,7 +34,7 @@ export class Grower {
     const C = this.C, near = [k - 1, k, k + 1]; this.lap('plan', () => C.plan(k)); const g = C.land(k), land = { nz: C.nz, height: C.height, waterY: 0, slope: C.slope.bind(C) }, solids = new Solids(); solids.ground = C.height; solids.groundMat = 'earth';
     const inside = (x, z) => C.near(x, z), skin = Object.assign(new Skin(land, solids, C.nz, this.sizes, inside, [g.x0, g.z0]), { keep: C.air }), all = C.round('trees', k), mine = C.trees(k), wins = C.wins(k), M = C.mood(-(k + 0.5) * L);
     const grove = new Stand(this.seed, land, skin, C.air, mine, inside); this.lap('trees', () => grove.grow(all)); this.stand(C.post(k), solids); const glaze = new Panes(this.seed, land, skin, grove, C.air); this.lap('windows', () => glaze.grow(wins)); for (const t of mine) t.nb = null;          // a tree knows its neighbours only while it grows: kept, each would hold on to the next, all the way back to where the river begins
-    const hang = this.lap('vines', () => growVines(this.seed, { land, skin, grove, keep: C.air, trees: mine, name: 'vines:' + k }, SHARE * M.vines)), { keep: leaves, cut } = this.lap('sun', () => cutShafts(grove.leaves, C.round('spots', k)));
+    const hang = this.lap('vines', () => growVines(this.seed, { land, skin, grove, keep: C.air, trees: mine, name: 'vines:' + k }, SHARE * M.vines).concat(M.gorge > 4 ? growSlings(this.seed, { skin, keep: C.air, C, k, L }) : [])), { keep: leaves, cut } = this.lap('sun', () => cutShafts(grove.leaves, C.round('spots', k)));
     const near1 = C.wins(k, 1), plan = { keep: C.air, wins: near1, figs: near1.filter(W => W.fig && W.end < 0).map(W => W.fig) }, garden = name => new Garden(this.seed, this.meshes, plan, land, solids, inside, name + k), G = garden('tufts:');
     this.lap('plants', () => { G.canopy(leaves, l => inside(l.x, l.z), 1e9); G.epiphytes(skin.perch, hang, total => { const n = total * (0.6 + 0.4 * M.vines); return [n * EPI, n * DROPS]; }); });
     return { k, solids, skin, leaves, cut, wood: skin.wood, tufts: G, garden, logs: glaze.logs }; }); }
@@ -51,10 +51,10 @@ export class Grower {
     const X0 = Math.floor(lo - REACH - RIM - 25), sun = this.lap('sun', () => new SunMap(X0, z0 - 3, (Math.ceil(hi + REACH + RIM + 3) - X0) * 2, (L + 26) * 2, 0).add(A.leaves, A.wood, rng(seed, 'sunmap' + k)).add(B.leaves, B.wood, rng(seed, 'sunmap+' + (k + 1))));          // (ground 20 m up on the valley's side shows that much nearer to you on the map)
     const line = [...C.way(0, k), ...C.way(1, k)], strip = e => { const z = r.in(z0, z1); return [C.mid(z) + r.in(-e, e), z]; };
     this.lap('plants', () => G.floor({
-      density: SHARE * M.under * FLOOR.under, each: M.under, sun, trees: C.round('trees', k), feet: C.trees(k), logs: A.logs, room: (x, z) => !C.camping(x, z, -3.5), edge: (x, z) => Math.max(0, Math.min(1, (C.side(x, z) - REACH + 8) / 8)),
+      density: SHARE * M.under * FLOOR.under, each: M.under, sun, trees: C.round('trees', k), feet: C.trees(k), logs: A.logs, steep: M.gorge > 1, room: (x, z) => !C.camping(x, z, -3.5), edge: (x, z) => Math.max(0, Math.min(1, (C.side(x, z) - REACH + 8) / 8)),
       spot: i => { if (i % 5 === 0) { const z = r.in(z0, z1); return [C.mid(z) + r.sign() * r.in(REACH - 6, REACH + RIM - 2), z]; } return i % 5 < 3 ? G.beside(r.pick(line)) : strip(REACH + 5); },
       mix: (x, z, c) => mix[(Math.max(0, Math.min(g.m - 1, Math.round((z - z0) / STEP))) * g.n + Math.max(0, Math.min(g.n - 1, Math.round((x - g.x0) / STEP)))) * 4 + c] / 255,
-      stream: z => C.at(z), banks: [z0 + 0.5, z1], bed: [z0 + 0.6, z1], stones: FLOOR.stones, stoneAt: () => strip(75), stoneRoom: (x, z) => !C.camping(x, z, -2.5), wood: FLOOR.wood, tries: 80, woodAt: () => strip(REACH + 4), sticks: FLOOR.sticks }));
+      stream: z => C.at(z), banks: [z0 + 0.5, z1], bed: [z0 + 0.6, z1], stones: FLOOR.stones, stoneAt: () => strip(75), stoneRoom: (x, z) => !C.camping(x, z, -2.5) && !C.cliff(x, z), wood: FLOOR.wood, tries: 80, woodAt: () => { let p = strip(REACH + 4); for (let i = 0; i < 9 && C.cliff(...p); i++) p = strip(REACH + 4); return p; }, sticks: FLOOR.sticks }));
     let lit = 0, n = 0; for (let z = z0 + 1; z < z1; z += 1.5) for (let x = C.mid(z) - 48, e = x + 96; x < e; x += 1.5) { lit += sun.sun(x, C.height(x, z), z); n++; }
     return { garden: G, sunlit: lit / n }; }); }
 

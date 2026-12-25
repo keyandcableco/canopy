@@ -11,7 +11,7 @@ import { Forest } from './forest.js';
 import { Rolling } from './rolling.js';
 import { SunMap, lightFS, guestVS, guestFS } from './light.js';
 import { SunRoll } from './sunroll.js';
-import { linFS, aoFS, aoBlurFS, marchFS, airBlurFS, moteVS, moteFS } from './air.js';
+import { linFS, aoFS, aoBlurFS, marchFS, airBlurFS, moteVS, moteFS, rainVS, rainFS } from './air.js';
 import { taaFS, smearFS, blurFS, downFS, upFS, meterFS, lensFS } from './post.js';
 import { Flashes, FLASH, flashFS, flashBox } from './flash.js';
 import { Sparks } from './sparks.js';
@@ -25,11 +25,11 @@ export const LOOK = {
   mistAll: .019, mistSky: .24, mistSun: .030, shade: 1.6,      // light of the mist everywhere, under open sky, near sunlit places; over 1 deepens the shade under the trees
   key: .41, evLo: .22, evHi: 2.6,             // exposure: brightness aimed for, limits
   contrast: 1.52, colour: 1.26,               // the film curve
-  wind: 1,
+  wind: 1, rain: 0, night: 0,                 // night only tells the sound who sings. The other lights: lights.js
 };
 const QUALITY = {
-  high: { scale: 1, min: .6, sun: 8192, STEPS: 28, TAPS: 10, detail: 1, lod: 1, reach: 1, far: 130, density: 1, motes: 1400, fall: 40, litter: 3, target: 13.2, flashes: 6, steps: 7 },
-  low: { scale: .5, min: .35, sun: 2048, STEPS: 10, TAPS: 5, detail: 0, lod: .36, reach: .5, far: 75, density: .5, motes: 300, fall: 12, litter: 0, target: 29, flashes: 2, steps: 0 },
+  high: { scale: 1, min: .6, sun: 8192, STEPS: 28, TAPS: 10, detail: 1, lod: 1, reach: 1, far: 130, density: 1, motes: 1400, rain: 5200, fall: 40, litter: 3, target: 13.2, flashes: 6, steps: 7 },
+  low: { scale: .5, min: .35, sun: 2048, STEPS: 10, TAPS: 5, detail: 0, lod: .36, reach: .5, far: 75, density: .5, motes: 300, rain: 1500, fall: 12, litter: 0, target: 29, flashes: 2, steps: 0 },
 };
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 
@@ -52,7 +52,7 @@ export class Stage {
   }
 
   // the passes that know in which world they are, for the one that stands now
-  lit() { const { g } = this, q = QUALITY[this.quality], w = this.river ? 'RIVER' : 'ROUND', d = { [w]: 1 }; return this.both[w] ||= { march: g.program('march', FULL_VS, marchFS, { STEPS: q.STEPS, ...d }), light: g.program('light', FULL_VS, lightFS, d), flash: g.program('flash', FULL_VS, flashFS, { STEPS: q.steps, ...d }), mote: g.program('motes', moteVS, FRAME + moteFS, d) }; }
+  lit() { const { g } = this, q = QUALITY[this.quality], w = this.river ? 'RIVER' : 'ROUND', d = { [w]: 1 }; return this.both[w] ||= { march: g.program('march', FULL_VS, marchFS, { STEPS: q.STEPS, ...d }), light: g.program('light', FULL_VS, lightFS, d), flash: g.program('flash', FULL_VS, flashFS, { STEPS: q.steps, ...d }), mote: g.program('motes', moteVS, FRAME + moteFS, d), rain: g.program('rain', rainVS, rainFS, d) }; }
 
   async load(url, onProgress = () => {}, json = null) { this.assets = await loadAssets(this.g, url, onProgress, json); this.meshes = this.assets.meshes; this.forest.setAssets(this.assets); await this.g.ready(); this.sparks.bake(this.quality === 'low'); }
 
@@ -147,7 +147,7 @@ export class Stage {
     clock.mark('light'); g.bind(B.hdr, w, h); g.use(p.light); g.tex('tAlb', T.alb); g.tex('tNrm', T.nrm); g.tex('tDepth', T.depth); g.tex('tAO', T.ao2); g.tex('tAir', air); g.tex('tPrev', T.hist[1 - c]); g.tex('tNoise', A.noise); S.bindLight(A.env); g.full();
     if (this.flashes.n) { clock.mark('flashes'); this.drawFlashes(); }
     clock.mark('guests'); if (this.scene.children.length) this.drawGuests(air);
-    if (q.motes) { g.bind(B.hdrz, w, h); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); g.use(p.mote); S.bindLight(A.env); gl.bindVertexArray(g.empty); gl.drawArrays(gl.POINTS, 0, q.motes); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); }
+    if (q.motes) { g.bind(B.hdrz, w, h); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); g.use(p.mote); S.bindLight(A.env); gl.bindVertexArray(g.empty); gl.drawArrays(gl.POINTS, 0, q.motes); if (L.rain > .02) { g.use(p.rain); g.tex('tSky', S.sky); g.f4('uRain', L.rain, 0, 0, 0); gl.drawArrays(gl.LINES, 0, 2 * Math.round(q.rain * L.rain)); } gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); }
     clock.mark('taa'); g.bind(B.hist[c], w, h); g.use(p.taa); this.moveBy(); g.tex('tCol', T.hdr); g.tex('tDepth', T.depth); g.tex('tOld', T.hist[1 - c]); g.f4('uJit', this.jit[0], this.jit[1], fresh ? 1 : 0, 0); g.full();
     clock.mark('motion blur'); const shut = fresh || dt <= 0 ? 0 : .5 * fx.blur * Math.min(1.5, 1 / 60 / dt); if (shut) { g.bind(B.smear, w / 2, h / 2); g.use(p.smear); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tLin', T.lin); g.f4('uShut', shut, 0, 0, 0); g.full(); }
     g.bind(B.blur, w, h); g.use(p.blur); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tDepth', T.depth); g.tex('tSmear', T.smear); g.f4('uShut', shut, 0, 0, 0); g.full();

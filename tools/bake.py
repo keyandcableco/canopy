@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Canopy: turns the CC0 scans (scans/) into the game's files (assets/). Run: /usr/bin/python3 tools/bake.py [--reuse]   (--reuse: keep the surfaces and the sky light that are already there)
+"""Canopy: turns the CC0 scans (scans/) into the game's files (assets/). Run: /usr/bin/python3 tools/bake.py [--reuse | --surfaces]   (--reuse: keep the surfaces and the sky light that are already there; --surfaces: only make the surfaces that are missing, and leave everything else as it is)
 What it writes is described in DEV.md. assets.json goes last and in one step, so nobody ever reads half a set; the check (bake_check.py) runs at the end."""
 import json, os, sys, time
 sys.dont_write_bytecode = True
@@ -15,7 +15,8 @@ from bake_skin import U8, leaf_skin, lum, pack, to_srgb
 T0 = time.time(); say = lambda *a: print(f'{time.time() - T0:6.1f}s', *a, flush=True); RNG = np.random.default_rng(7)
 SUN = np.array([.42, 1, -.66]) / np.linalg.norm([.42, 1, -.66])                                       # js/const.js
 # metres one repeat covers; how dark and how colourful next to the scan (these woods are wet and shaded, the scans are not)
-SURF = {'bark_brown_02': (1.5, (.86, .84, .80), .95), 'japanese_camphor_bark': (1.3, (.42, .43, .40), .75), 'bark_willow_02': (1.6, (.52, .53, .50), .85), 'forest_leaves_02': (2.0, (.46, .44, .38), .62), 'forest_ground_04': (2.2, (.62, .56, .46), .95), 'brown_mud_leaves_01': (2.2, (.62, .66, .56), .80)}
+SURF = {'bark_brown_02': (1.5, (.86, .84, .80), .95), 'japanese_camphor_bark': (1.3, (.42, .43, .40), .75), 'bark_willow_02': (1.6, (.52, .53, .50), .85), 'forest_leaves_02': (2.0, (.46, .44, .38), .62), 'forest_ground_04': (2.2, (.62, .56, .46), .95), 'brown_mud_leaves_01': (2.2, (.62, .66, .56), .80),
+        'rock_face_03': (2.7, (.60, .64, .66), .55), 'mossy_rock': (3.0, (.66, .68, .58), .72)}
 
 
 def write(path, data):
@@ -35,7 +36,7 @@ def surfaces(reuse):
         f = {k: f'surf/{n}_{k}.jpg' for k in ('diff', 'nor', 'arh')}; out[n] = {'size': size, **f}
         if reuse and all(os.path.exists(os.path.join(ASSETS, x)) for x in f.values()): continue
         p = lambda k: os.path.join(SCANS, n, k + '.jpg'); c = tex(p('diff'), linear=True); l = lum(c)[..., None]; c = (l + (c - l) * sat) * np.array(gain, np.float32); a, h = tex(p('arm')), tex(p('disp')); h = h if h.ndim == 2 else h[..., 0]; lo, hi = np.percentile(h, (.5, 99.5)); arh = np.dstack([a[..., 0], a[..., 1], np.clip((h - lo) / (hi - lo), 0, 1)]); arh = arh.reshape(1024, 2, 1024, 2, 3).mean((1, 3))
-        b = [write(f['diff'], jpg(U8(to_srgb(c)), 84)), write(f['nor'], jpg(np.asarray(Image.open(p('nor')).convert('RGB')), 86)), write(f['arh'], jpg(U8(arh), 86))]; say('surface', n, 'mean', c.reshape(-1, 3).mean(0).round(3), [x // 1024 for x in b], 'KB')
+        b = [write(f['diff'], jpg(U8(to_srgb(c)), 72 if 'rock' in n else 84)), write(f['nor'], jpg(np.asarray(Image.open(p('nor')).convert('RGB')), 74 if 'rock' in n else 86)), write(f['arh'], jpg(U8(arh), 86))]; say('surface', n, 'mean', c.reshape(-1, 3).mean(0).round(3), [x // 1024 for x in b], 'KB')
     return out
 
 
@@ -215,5 +216,6 @@ def save(S, surf, sky):
 
 
 if __name__ == '__main__':
+    if '--surfaces' in sys.argv: f = os.path.join(ASSETS, 'assets.json'); A = json.load(open(f)); A['surfaces'] = surfaces(True); write('assets.json', json.dumps(A, separators=(',', ':')).encode()); import bake_check; sys.exit(bake_check.main())
     reuse = '--reuse' in sys.argv; old = os.path.join(ASSETS, 'assets.json'); surf = surfaces(reuse); sky = json.load(open(old))['env'] if reuse and os.path.exists(old) and os.path.exists(os.path.join(ASSETS, 'env.bin')) else env()
     S = Set(); plants(S); mat = grown(S); hard(S, mat); save(S, surf, sky); import bake_check; sys.exit(bake_check.main())

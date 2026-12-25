@@ -82,8 +82,8 @@ export class Grove {
   }
   pole(t) {
     const r = this.r, near = t.near; t.top = t.H * 0.93; this.skin.trunk(t, { surf: t.id % 2 ? 1 : 2, top: t.top, sides: near ? 6 : 4, step: near ? 0.9 : 2, close: true, sway1: 0.12 });
-    const n = t.H < 4 ? 1 : r.int(2, near ? 4 : 2); let az = r() * TAU;
-    for (let i = 0; i < n; i++) { az += 2.4; const y = i === 0 ? t.top : lerp(t.top, t.H * 0.5, i / n + r.in(-0.1, 0.1)), a = this.at(t, y), d = unit(Math.cos(az) * (i ? 1 : 0.3), i ? 0.75 : 1, Math.sin(az) * (i ? 1 : 0.3)), s = (i ? r.in(0.9, 1.6) : r.in(1.1, 1.9)) * (0.6 + t.H * 0.07) * (near ? 1 : 1.4); if (i) { const L = r.in(0.3, 0.8), b = [a[0] + d[0] * L, a[1] + d[1] * L, a[2] + d[2] * L]; if (this.keep.d(...b) < 0.4 || !this.leaf(b, d, s, t, { low: 1 })) continue; this.skin.tube([[...a, t.rad(y) * 0.5], [...b, 0.008]], { sides: 4, surf: 1, knob: 0, step: () => 0.5, sway1: 0.2, what: 'twigs' }); } else this.leaf(a, d, s, t, { low: 1 }); }
+    const n = t.leafy ? r.int(4, 7) : t.H < 4 ? 1 : r.int(2, near ? 4 : 2); let az = r() * TAU;
+    for (let i = 0; i < n; i++) { az += 2.4; const y = i === 0 ? t.top : lerp(t.top, t.H * (t.leafy ? 0.2 : 0.5), i / n + r.in(-0.1, 0.1)), a = this.at(t, y), d = unit(Math.cos(az) * (i ? 1 : 0.3), i ? 0.75 : 1, Math.sin(az) * (i ? 1 : 0.3)), s = (i ? r.in(0.9, 1.6) : r.in(1.1, 1.9)) * (0.6 + t.H * 0.07) * (near ? 1 : 1.4); if (i) { const L = r.in(0.3, 0.8), b = [a[0] + d[0] * L, a[1] + d[1] * L, a[2] + d[2] * L]; if (this.keep.d(...b) < 0.4 || !this.leaf(b, d, s, t, { low: 1 })) continue; this.skin.tube([[...a, t.rad(y) * 0.5], [...b, 0.008]], { sides: 4, surf: 1, knob: 0, step: () => 0.5, sway1: 0.2, what: 'twigs' }); } else this.leaf(a, d, s, t, { low: 1 }); }
   }
 
   // roots that leave the fins and snake off over the ground, half sunk
@@ -109,9 +109,9 @@ export class Grove {
       }
       let N = M; for (let k = 0; k < 2; k++) N = N.map((m, i) => i && i < N.length - 1 ? [0, 1, 2, 3].map(k => k === 1 ? m[1] : (N[i - 1][k] + 2 * m[k] + N[i + 1][k]) / 4) : m);          // smooth the corners the openings made
       if (!thin) { const e = N[N.length - 1]; let x = e[0], z = e[2], b = a + r.bell() * 0.5, rr = e[3] * 0.92; const door = wins.some(v => Math.abs(((a - v.a + Math.PI) % TAU + TAU) % TAU - Math.PI) < 0.75); if (door) N.push([x + Math.cos(a) * 0.08, h(x, z) - 0.15, z + Math.sin(a) * 0.08, rr * 1.2], [x + Math.cos(a) * 0.14, h(x, z) - 0.6, z + Math.sin(a) * 0.14, rr * 1.35]); else for (let i = 0, n = r.int(4, 8); i < n; i++) { x += Math.cos(b) * 0.5; z += Math.sin(b) * 0.5; b += r.bell() * 0.5; rr *= 0.8; N.push([x, h(x, z) + (i === n - 1 ? -rr * 1.5 : -0.15 * rr), z, rr]); } }
-      sk.tube(N, { sides: thin ? 6 : 11, surf: 2, solid: 'hard', flat: true, knob: 0.1, step: () => thin ? 0.42 : 0.24, epi: 0.15, what: 'fig' });
+      sk.tube(N, { sides: F.plain ? (thin ? 4 : 7) : thin ? 6 : 11, surf: 2, solid: 'hard', flat: true, knob: 0.1, step: () => F.plain ? 0.62 : thin ? 0.42 : 0.24, epi: 0.15, what: 'fig' });
     };
-    const n = 19; let a0 = r() * TAU; for (let i = 0; i < n; i++) strand(a0 + i / n * TAU + r.bell() * 0.1, (i % 2 ? 1 : -1) * r.in(0.02, 0.17), r.in(0.105, 0.21), i % 3 === 0 ? 0.35 : 0, false);
-    for (let i = 0; i < 18; i++) strand(a0 + r() * TAU, (i % 2 ? 1 : -1) * r.in(0.22, 0.55), r.in(0.035, 0.085), r.in(0.4, 1.2), true);
+    const n = F.plain ? 14 : 19; let a0 = r() * TAU; for (let i = 0; i < n; i++) strand(a0 + i / n * TAU + r.bell() * 0.1, (i % 2 ? 1 : -1) * r.in(0.02, 0.17), r.in(0.105, 0.21), i % 3 === 0 ? 0.35 : 0, false);
+    for (let i = 0; i < (F.plain ? 7 : 18); i++) strand(a0 + r() * TAU, (i % 2 ? 1 : -1) * r.in(0.22, 0.55), r.in(0.035, 0.085), r.in(0.4, 1.2), true);
   }
 }

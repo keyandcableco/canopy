@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8"><title>Canopy: look at the jungle</title>
 <!-- The world without the game: for pictures and timing (tools/shoot.mjs). Drag to look, WASD to move, E and Q for up and down, Shift to go faster.
-     ?q=high|low  &seed=  &stand-in=1 (the make-believe jungle)  &density= (1; more also moves windows and the tour)  &cam=x,y,z,yaw,pitch  &fixed (no dynamic resolution)
+     ?q=high|low  &seed=  &stand-in=1 (the make-believe jungle)  &density= (1; more also moves windows and the tour)  &cam=x,y,z,yaw,pitch  &fixed (no dynamic resolution)  &light=morning|mist|storm|gold|moon|day (day: what it is so far up the river; LIGHT('moon') later on)
      ?river=1&k=0: the endless river from its piece k on, places in true metres. TOUR, FLY, BENCH and PROFILE then run over the 150 m of the easy way that begin where you last stood still.
      RIVER.still(m, yaw, pitch, side, up): a still m metres up the river; RIVER.fly({ v, secs, from }): flies up it and tells how smooth that was; MAST(m, back, side, up): at mast or camp number m, so many metres before it -->
 <style>html, body { margin: 0; height: 100%; background: #0c110c; overflow: hidden } canvas { display: block; width: 100vw; height: 100vh } #say { position: fixed; left: 16px; bottom: 12px; color: #cfd8c8; font: 13px system-ui }</style>
@@ -9,6 +9,7 @@
 <script type="module">
 import { Stage } from './js/render/stage.js';
 import { SEED, SUN } from './js/const.js';
+import { shine, hour } from './js/render/lights.js';
 const Q = new URLSearchParams(location.search), say = document.getElementById('say'), T0 = performance.now(), times = window.TIMES = {}, lap = k => { times[k] = +((performance.now() - T0) / 1000).toFixed(2); };
 const S = window.STAGE = new Stage(document.getElementById('c'), { quality: Q.get('q') || 'high' }), fake = Q.has('stand-in'); lap('stage');
 S.auto = false; let J, SI = fake ? await import('./js/render/stand-in.js') : null;
@@ -23,7 +24,8 @@ if (R) { const { Posts } = await import('./js/journey/posts.js'), P = window.POS
 // the river: wait until all pieces round the camera have grown, and all of them and their light are on the card
 let from = 0; const stand = async () => { if (!R) return; const p = true_(), k = Math.floor(-p[2] / 60); from = -p[2]; for (;;) { R.follow(p, null); let n = 0; for (let j = k - 4; j <= k + 4; j++) if (R.wanted(j)) n += R.pieces.has(j) || R.bad.has(j) ? 0 : 99; if (!n && R.pieces.size <= 8) break; await new Promise(r => setTimeout(r, 8)); } await S.catchUp(); };
 // a still: camera there, then enough frames for the smoothing, the mist and the exposure to settle
-const settle = async (n = 40) => { S.snap(); S.render(0, CLOCK); S.render(0, CLOCK); S.snap(); for (let i = 0; i < n; i++) { S.render(0, CLOCK); if (i % 8 === 7) await raf(); } };
+window.LIGHT = n => { window.DAYLIGHT = n; }; LIGHT(Q.get('light') || 'morning'); const lit = () => { const n = window.DAYLIGHT; shine(S.look, ...(n === 'day' ? hour(-true_()[2]) : [].concat(n))); };
+const settle = async (n = 40) => { lit(); S.snap(); S.render(0, CLOCK); S.render(0, CLOCK); S.snap(); for (let i = 0; i < n; i++) { S.render(0, CLOCK); if (i % 8 === 7) await raf(); } };
 window.CAM = async (x, y, z, yaw = 0, pitch = 0) => { moving = false; put(x, y, z); C.rotation.set(pitch * rad, yaw * rad, 0); await stand(); await settle(); };
 const look = async (p, d) => CAM(p[0], p[1], p[2], Math.atan2(-d[0], -d[2]) / rad, Math.atan2(d[1], Math.hypot(d[0], d[2])) / rad);
 // the tour as a smooth closed curve through its points, by distance along it

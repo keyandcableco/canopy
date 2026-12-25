@@ -65,7 +65,7 @@ export class Garden {
   beside(p) { const r = this.r, a = r() * TAU, e = 1.6 + r() * r() * 11; return [p[0] + Math.cos(a) * e, p[2] + Math.sin(a) * e]; }          // somewhere near a point of a route
 
   // everything that lies and stands on the ground. What differs between the round jungle and a piece of the river:
-  //   density: undergrowth for the area, each: what is counted by the place (at a tree's foot, along the stream), sun: a SunMap, spot(i): where to look for a place, room(x, z): may plants be there at all, edge(x, z): 0..1 out where the scenery begins,
+  //   density: undergrowth for the area, each: what is counted by the place (at a tree's foot, along the stream), sun: a SunMap, spot(i): where to look for a place, steep: there are walls, on which little grows, room(x, z): may plants be there at all, edge(x, z): 0..1 out where the scenery begins,
   //   mix(x, z, k): what lies on the ground, trees, logs, stream(z): [x of its middle, half width], banks, bed: from which z to which, stones, stoneAt(), stoneRoom(x, z), wood, tries, woodAt(), sticks: how many, and where
   floor(o) {
     const { r, land, plan } = this, { density, each, room, spot, edge, mix, trees, sun } = o, h = land.height, n2 = land.nz.n2, g = this.g;
@@ -73,7 +73,7 @@ export class Garden {
     const cells = new Map(), key = (i, j) => i * 1e6 + j; for (const t of trees) { const k = key(Math.floor(t.x / 8), Math.floor(t.z / 8)); (cells.get(k) || cells.set(k, []).get(k)).push([t.x, t.z, t.kind === 'giant' ? t.R * 1.3 : t.R * 1.3 + 0.1]); }
     const trunk = (x, z, gap) => { const i = Math.floor(x / 8), j = Math.floor(z / 8); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of cells.get(key(i + a, j + b)) || []) if ((s[0] - x) ** 2 + (s[1] - z) ** 2 < (s[2] + gap) ** 2) return true; return plan.figs.some(F => Math.hypot(F.x - x, F.z - z) < F.R + 0.5); };
     // one plant; bush: how far it leans with the ground
-    const plant = (m, x, z, s, tint, occ, tilt = 0.6) => { if (!room(x, z)) return false; const y = h(x, z), foot = m.w * s, top = m.top * s; if (y < land.waterY + 0.03 || trunk(x, z, foot * 0.12) || !this.free(x, y, z, top, foot)) return false; const u = land.slope(x, z), d = unit(u[0] * tilt + r.bell() * 0.12, 1, u[2] * tilt + r.bell() * 0.12); this.add(m, x, y - 0.015 * s, z, standing(d, r() * TAU, Q), s, tint, occ); this.shade.push([x, y + top * 0.6, z, foot * foot * 0.7]); return true; };
+    const plant = (m, x, z, s, tint, occ, tilt = 0.6) => { if (!room(x, z)) return false; const y = h(x, z), foot = m.w * s, top = m.top * s; if (y < land.waterY + 0.03 || trunk(x, z, foot * 0.12) || !this.free(x, y, z, top, foot)) return false; const u = land.slope(x, z); if (o.steep && u[1] < 0.55 && (s > 1.7 || r() > 0.4)) return false; const d = unit(u[0] * tilt + r.bell() * 0.12, 1, u[2] * tilt + r.bell() * 0.12); this.add(m, x, y - 0.015 * s, z, standing(d, r() * TAU, Q), s, tint, occ); this.shade.push([x, y + top * 0.6, z, foot * foot * 0.7]); return true; };
     const patches = (group, count, want, per, spread, size, by, tint, fall = 0.45) => {
       const G = g[group]; if (!G) return; const kinds = [...new Set(G.map(m => m.sp))]; let made = 0; count = Math.round(count * density);
       for (let i = 0; i < count * 14 && made < count; i++) {
