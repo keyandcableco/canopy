@@ -25,6 +25,8 @@ export class Forest {
   setAssets(A) { this.A = A; }
 
   // ---- once: the jungle's numbers onto the card
+  // rock: the ground of this world stands up in walls. Its shader is made the first time that is so
+  walled(rock) { this.rock = rock; if (rock) this.pRock ||= this.make('ground rock', FRAME + gridVS, FRAME + TOOLS + OUT + groundFS, { GROUND: 1, ROCK: 1 }, MD); }
   setWorld(J, { density = 1 } = {}) {
     const { g, gl, A } = this; this.free(); this.J = J; this.density = density;
     this.bark = this.packBark(J.bark); this.ground = this.packGround(J.ground); this.packItems(J.items);
@@ -50,8 +52,8 @@ export class Forest {
     const gl = this.gl, n = G.n, buf = new ArrayBuffer(n * n * 20), F = new Float32Array(buf), I = new Int8Array(buf), U = new Uint8Array(buf), h = G.h, S = G.step;
     for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) { const i = z * n + x, o = i * 5, q = i * 20; F[o] = G.x0 + x * S; F[o + 1] = h[i]; F[o + 2] = G.z0 + z * S;
       const dx = (h[z * n + Math.min(n - 1, x + 1)] - h[z * n + Math.max(0, x - 1)]) / (2 * S), dz = (h[Math.min(n - 1, z + 1) * n + x] - h[Math.max(0, z - 1) * n + x]) / (2 * S), l = 127 / Math.hypot(dx, 1, dz); I[q + 12] = -dx * l; I[q + 13] = l; I[q + 14] = -dz * l; U[q + 16] = G.mix[i * 4]; U[q + 17] = G.mix[i * 4 + 1]; U[q + 18] = G.mix[i * 4 + 2]; U[q + 19] = G.mix[i * 4 + 3]; }
-    const C = Math.max(8, Math.round(12 / S)), idx = [], cells = [];
-    const quads = (x0, z0, x1, z1, s) => { const a = idx.length; for (let z = z0; z < z1; z += s) for (let x = x0; x < x1; x += s) { const X = Math.min(x + s, n - 1), Z = Math.min(z + s, n - 1), p = z * n + x, q = z * n + X, r = Z * n + x, t = Z * n + X; idx.push(p, r, q, q, r, t); } return [a * 4, idx.length - a]; };
+    const C = Math.max(8, Math.round(12 / S)), idx = [], cells = [];          // (on a wall each square is folded along its face, or it would show as ribs)
+    const quads = (x0, z0, x1, z1, s) => { const a = idx.length; for (let z = z0; z < z1; z += s) for (let x = x0; x < x1; x += s) { const X = Math.min(x + s, n - 1), Z = Math.min(z + s, n - 1), p = z * n + x, q = z * n + X, r = Z * n + x, t = Z * n + X; if (this.rock && Math.abs(h[p] - h[t]) < Math.abs(h[q] - h[r])) idx.push(p, r, t, p, t, q); else idx.push(p, r, q, q, r, t); } return [a * 4, idx.length - a]; };
     for (let z = 0; z < n - 1; z += C) for (let x = 0; x < n - 1; x += C) { const x1 = Math.min(n - 1, x + C), z1 = Math.min(n - 1, z + C); let lo = 1e9, hi = -1e9; for (let b = z; b <= z1; b++) for (let a = x; a <= x1; a++) { const y = h[b * n + a]; if (y < lo) lo = y; if (y > hi) hi = y; }
       const [off, count] = quads(x, z, x1, z1, 1), [off2, count2] = quads(x, z, x1, z1, 4); cells.push({ lo: [G.x0 + x * S, lo, G.z0 + z * S], hi: [G.x0 + x1 * S, hi, G.z0 + z1 * S], layer: 0, off, count, off2, count2 }); }
     const vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
@@ -142,7 +144,7 @@ export class Forest {
     clock.mark('bark'); this.pushSolid(this.bark, this.see(this.bark, eye, sx, sz, reach), 1e9); this.sendDraws(); g.use(this.pBark); this.surfaces(); gl.bindVertexArray(this.bark.vao); this.multi(this.nDraw);
     clock.mark('plants'); this.choose(eye, sx, sz, reach); this.sendDraws(); const list = this.sendList(this.nPlants); g.use(this.pPlant); g.tex('tItem', this.items); g.tex('tList', list); g.tex('tPlant', A.plant); g.tex('tPlantN', A.plantN); gl.bindVertexArray(A.vao); this.multiI(this.nDraw);
     if (this.litter) { clock.mark('litter'); const G = this.ground; g.use(this.pLitter); g.tex('tH', G.hT); g.tex('tMix', G.mT); g.tex('tNoise', A.noise); g.f4('uGrid', ...G.grid); gl.bindVertexArray(this.empty); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, 84 * 84 * this.litter); }
-    clock.mark('ground'); this.pushSolid(this.ground, this.see(this.ground, eye, sx, sz, Math.min(reach, 140)), 55 * 55); this.sendDraws(); g.use(this.pGround); this.surfaces(); gl.bindVertexArray(this.ground.vao); this.multi(this.nDraw);
+    clock.mark('ground'); this.pushSolid(this.ground, this.see(this.ground, eye, sx, sz, Math.min(reach, 140)), 55 * 55); this.sendDraws(); g.use(this.rock ? this.pRock : this.pGround); this.surfaces(); gl.bindVertexArray(this.ground.vao); this.multi(this.nDraw);
     if (this.fall) { g.use(this.pFall); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, this.fall * 6); }
     gl.bindVertexArray(null);
   }

@@ -2,7 +2,7 @@
 // Up the river they come one after the other, a day long as the whole journey, each sliding slowly into the next; an arena of the round jungle has one of its own.
 //
 //   shine(stage.look, 'moon')              one light                    shine(stage.look, 'storm', 'gold', .3)      part of the way from one to the next
-//   shine(stage.look, ...hour(metres))     as it is that far up the river            breathe(stage.look, seed, metres)      and then the air of the place it is in
+//   shine(stage.look, ...hour(metres))     as it is that far up the river            breathe(stage.look, seed, metres)      and then the air of the place it is in      air(stage.look, 'gorge')      or of a place by name
 import { LOOK } from './stage.js';
 import { stretch, share } from '../grow/places.js';
 
@@ -26,10 +26,13 @@ export function hour(m) { const t = Math.max(0, m) / HOUR, i = Math.floor(t), k 
 // each place up the river has an air of its own, whatever the light: so many times what the light says (rain and night are left alone). The hall is clear, so that one sees how big it is; mist lies on the flooded wood
 const AIR = {
   flooded: { fog: 2.4, fogH: .32, fogAll: .85, sky: [.92, 1.02, 1.08], colour: .94 }, gorge: { fog: .8, fogAll: .8, sunMist: 1.35, sky: [.92, 1, 1.12], leak: 1.2 }, hall: { fog: .35, fogAll: .42, sunMist: 1.7, sky: [1.05, 1, .95] },
+  court: { fog: .8, fogAll: 2.7, sunMist: 1.2, sky: [1.05, 1, .95] },          // the hall as an arena: hazy enough that one never sees its edge
   thicket: { fogAll: 1.15, leak: 2.1, mistAll: 1.5, sun: [.86, .95, .70], sky: [.90, 1.04, .84], colour: 1.08 }, clearing: { fog: .40, fogAll: .38, sun: [1.12, 1.12, 1.08], sky: [1.12, 1.18, 1.28], mistSky: .55, colour: 1.08 },
   fallen: { fog: .7, fogAll: .75, sun: [1.08, 1.02, .92] }, figs: { fog: 1.25, fogAll: 1.5, sun: [1.05, 1, .85], sky: [1.04, 1, .92], sunMist: 1.25 }
 };
-export function breathe(look, seed, m) { const p = stretch(seed, m), q = p ? share(p, m) : 0; if (!q) return look; const A = AIR[p.name]; for (const n in A) { const v = A[n]; if (typeof v === 'number') look[n] *= v ** q; else for (let i = 0; i < 3; i++) look[n][i] *= v[i] ** q; } return look; }
+export function breathe(look, seed, m) { const p = stretch(seed, m), q = p ? share(p, m) : 0; return q ? air(look, p.name, q) : look; }
+// so much (0..1) of a place's air
+export function air(look, name, q = 1) { const A = AIR[name]; for (const n in A) { const v = A[n]; if (typeof v === 'number') look[n] *= v ** q; else for (let i = 0; i < 3; i++) look[n][i] *= v[i] ** q; } return look; }
 
 // lightning far off, only while it rains hard: a flash or two over the crowns, and thunder(seconds until one hears it, how near 0..1) for whoever makes the sound
 export class Lightning {

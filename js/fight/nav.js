@@ -15,7 +15,7 @@ export class Nav {
   constructor(J) {
     const t0 = performance.now(), S = J.solids; this.J = J; this.n = Math.ceil(2 * REACH / CELL); this.o = -REACH; const n = this.n; let lo = 1e9;
     this.land = new Float32Array(n * n); for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) { const y = Math.max(J.waterY, J.height(this.o + (i + 0.5) * CELL, this.o + (k + 0.5) * CELL)); this.land[k * n + i] = y; if (y < lo) lo = y; }
-    this.y0 = lo - 0.3; this.ny = Math.ceil((TOP - this.y0) / CELL); this.d = new Uint8Array(n * n * this.ny).fill(255); this._stamp(S); this._spread(); this._stream();
+    this.y0 = lo - 0.3; this.top = TOP + (J.lift || 0); this.ny = Math.ceil((this.top - this.y0) / CELL); this.d = new Uint8Array(n * n * this.ny).fill(255); this._stamp(S); this._spread(); this._stream();
     this.ms = performance.now() - t0;
   }
 
@@ -23,7 +23,7 @@ export class Nav {
   _stamp(S) {
     const { n, ny, d, o, y0 } = this, st = ++S.stamp, inv = 1 / CELL, put = (i, j, k, m) => { const u = m <= 0 ? 0 : m >= 5.1 ? 255 : m / UNIT | 0, at = (k * n + i) * ny + j; if (u < d[at]) d[at] = u; };
     const one = s => {
-      if (s._st === st) return; s._st = st; if (s.mat === 'leaf' || s.off || s.lo[1] > TOP + 1) return;
+      if (s._st === st) return; s._st = st; if (s.mat === 'leaf' || s.off || s.lo[1] > this.top + 1) return;
       if (s.t === 4) {
         const a = s.a, b = s.b, c = s.c, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], e = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz)), m = Math.max(1, Math.ceil(e / SAMPLE));
         for (let p = 0; p <= m; p++) for (let q = 0; q <= m - p; q++) {

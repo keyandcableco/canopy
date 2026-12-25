@@ -6,6 +6,7 @@ import { SEED, SUN, PLAY } from '../const.js';
 import { Solids } from '../fly/collide.js';
 import { rng, hyp } from './num.js';
 import { Land } from './land.js';
+import { ARENAS } from './arenas.js';
 import { makePlan, local } from './plan.js';
 import { Skin } from './skin.js';
 import { Grove } from './trees.js';
@@ -17,27 +18,28 @@ import { cutShafts, SunMap, skyGrid } from './light.js';
 const REACH = PLAY + 8, near = (x, z) => Math.hypot(x, z) <= REACH;           // nothing you can bump into is needed beyond this
 const BARKS = ['bark_brown_02', 'japanese_camphor_bark', 'bark_willow_02'];
 
-export function growJungle({ seed = SEED, meshes = null, density = 1, surfaces = null, debug = false } = {}) {
+export function growJungle({ seed = SEED, meshes = null, density = 1, surfaces = null, arena = 'jungle', debug = false } = {}) {
+  const other = arena !== 'jungle' && ARENAS[arena] || null, { vines = 1, under = 1 } = other || {};
   const times = {}; let t0 = now(); const lap = k => { const t = now(); times[k] = Math.round(t - t0); t0 = t; };
   if (!meshes || !Object.keys(meshes).length) meshes = STAND_IN;
-  const land = new Land(seed), plan = makePlan(seed, land); lap('plan');
+  const land = new Land(seed, other), plan = makePlan(seed, land); lap('plan');
   const solids = new Solids(); solids.ground = land.height; solids.groundMat = 'earth'; const sizes = BARKS.map(n => surfaces?.[n]?.size || 1);
   const skin = Object.assign(new Skin(land, solids, land.nz, sizes, near), { keep: plan.keep }), grove = new Grove(seed, land, skin, plan.keep, plan.trees, REACH); grove.grow(); lap('trees');
   const glaze = new Glazier(seed, land, skin, grove, plan.keep); glaze.grow(plan.wins); lap('windows');
-  const hang = growVines(seed, { land, skin, grove, keep: plan.keep, trees: plan.trees }, density); lap('vines');
+  const hang = growVines(seed, { land, skin, grove, keep: plan.keep, trees: plan.trees }, density * vines); lap('vines');
 
   // light: open the canopy where the sun should come down, then see what it reaches
   const shafts = sunSpots(seed, plan, land, solids), { keep: leaves, cut } = cutShafts(grove.leaves, shafts), sun = new SunMap(-165, -165, 660, 660).add(leaves, skin.wood, rng(seed, 'sunmap')); lap('sun');
   land.cover(plan.trees.filter(t => t.kind !== 'pole').map(t => [t.x, t.z, t.R]));
-  const garden = new Garden(seed, meshes, plan, land, solids, near); garden.canopy(leaves); garden.epiphytes(skin.perch, hang, () => [1500 * density, 520 * density]); garden.start(); garden.undergrowth(density, sun, plan.trees, glaze.logs); lap('plants');
+  const garden = new Garden(seed, meshes, plan, land, solids, near); garden.canopy(leaves); garden.epiphytes(skin.perch, hang, () => [1500 * density, 520 * density]); garden.start(); garden.undergrowth(density * under, sun, plan.trees, glaze.logs); lap('plants');
   let lo = 1e9, hi = -1e9; for (const y of land.h) { if (y < lo) lo = y; if (y > hi) hi = y; } let top = 0; for (const l of leaves) if (l.y > top) top = l.y; const sky = skyGrid(leaves, skin.wood, garden.shade, lo, top + 2); lap('sky');
 
   // the windows as they really came out
   const windows = [], lost = []; for (const W of plan.wins) { const m = measure(solids, W), R = plan.routes[W.route].path, s = m.c.map((v, k) => v - W.c[k]); for (const p of R) { const d = hyp(p[0] - W.c[0], p[1] - W.c[1], p[2] - W.c[2]), f = d < 4.7 ? 1 : d < 10 ? 1 - (d - 4.7) / 5.3 : 0; if (f) for (let k = 0; k < 3; k++) p[k] += s[k] * f; } const w = { c: m.c, n: W.n, w: m.w, h: m.h, kind: W.kind, level: W.level, route: W.route, make: W.make, ring: m.ring, R: m.R }; (Math.min(m.w, m.h) >= 0.9 && m.ring > 0.4 ? windows : lost).push(w); } lap('measure');
   const tour = makeTour(plan.routes[0].path, solids); lap('tour'); const bark = skin.done(); lap('pack');
-  const S = plan.start, sp = [S.x, land.height(S.x, S.z) + 1.2, S.z]; let ground = 0, lit = 0, n = 0; for (let x = -PLAY; x <= PLAY; x += 1.5) for (let z = -PLAY; z <= PLAY; z += 1.5) if (x * x + z * z < PLAY * PLAY) { const v = sun.sun(x, land.height(x, z), z); ground += v; if (v > 0.5) lit++; n++; }
+  const S = plan.start, sp = [S.x, land.deck(S.x, S.z) + 1.2, S.z]; let ground = 0, lit = 0, n = 0; for (let x = -PLAY; x <= PLAY; x += 1.5) for (let z = -PLAY; z <= PLAY; z += 1.5) if (x * x + z * z < PLAY * PLAY) { const v = sun.sun(x, land.height(x, z), z); ground += v; if (v > 0.5) lit++; n++; }
   const stats = { times, tris: Math.round(skin.tris), trisBy: Object.fromEntries(Object.entries(skin.kinds).map(([k, v]) => [k, Math.round(v)])), cells: bark.length, verts: bark.reduce((a, b) => a + b.pos.length / 3, 0), solids: solids.n, soft: garden.soft, items: garden.n, leavesCut: cut, relief: [lo, hi], sunlit: ground / n, bright: lit / n, trees: count(plan.trees.map(t => t.kind)), lost };
-  return { ground: { x0: land.x0, z0: land.z0, n: land.n, step: land.step, h: land.h, mix: land.mix }, height: land.height, waterY: land.waterY, bark, items: garden.items(), sky: { o: sky.o, step: sky.step, n: sky.n, v: sky.v }, solids, windows, spawn: { p: sp, yaw: S.yaw }, tour, shafts, routes: plan.routes.map(R => R.path), stats, ...(debug ? { debug: { plan, skin, grove, sun, glaze } } : {}) };
+  return { ground: { x0: land.x0, z0: land.z0, n: land.n, step: land.step, h: land.h, mix: land.mix }, height: land.height, waterY: land.waterY, arena, lift: other?.gorge || 0, bark, items: garden.items(), sky: { o: sky.o, step: sky.step, n: sky.n, v: sky.v }, solids, windows, spawn: { p: sp, yaw: S.yaw }, tour, shafts, routes: plan.routes.map(R => R.path), stats, ...(debug ? { debug: { plan, skin, grove, sun, glaze } } : {}) };
 }
 const now = () => globalThis.performance ? performance.now() : Date.now();
 const count = l => l.reduce((o, k) => (o[k] = (o[k] || 0) + 1, o), {});

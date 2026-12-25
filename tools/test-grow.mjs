@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Canopy: grows the jungle in Node and checks it: sound meshes, every window passable, the tour and the start clear, the budgets, the light, and that the same seed gives the same jungle.
-//   node tools/test-grow.mjs [--seed 7] [--quick] [--windows]        quick: leave out the second growing; windows: list them all
+//   node tools/test-grow.mjs [--seed 7] [--arena flooded|gorge|hall] [--quick] [--windows]        quick: leave out the second growing; windows: list them all
 import fs from 'node:fs';
 import { growJungle } from '../js/grow/index.js';
 import { Solids } from '../js/fly/collide.js';
 import { SEED, HALF, PLAY } from '../js/const.js';
-const arg = process.argv.slice(2), opt = k => arg.includes('--' + k), seed = arg.includes('--seed') ? +arg[arg.indexOf('--seed') + 1] : SEED;
+const arg = process.argv.slice(2), opt = k => arg.includes('--' + k), seed = arg.includes('--seed') ? +arg[arg.indexOf('--seed') + 1] : SEED, arena = arg.includes('--arena') ? arg[arg.indexOf('--arena') + 1] : 'jungle';
 let assets = null; try { assets = JSON.parse(fs.readFileSync(new URL('../assets/assets.json', import.meta.url))); } catch { /* not baked yet: the stand-in sizes do */ }
 let bad = 0; const ok = (what, good, more = '') => { if (!good) bad++; console.log(`${good ? '  ok ' : 'FAIL '} ${what}${more !== '' ? '  ' + more : ''}`); };
-const give = { seed, meshes: assets?.meshes, surfaces: assets?.surfaces }, t0 = performance.now(), J = growJungle(give), ms = performance.now() - t0, st = J.stats;
+const give = { seed, arena, meshes: assets?.meshes, surfaces: assets?.surfaces }, t0 = performance.now(), J = growJungle(give), ms = performance.now() - t0, st = J.stats;
 console.log(`seed ${seed}, ${assets ? 'baked' : 'stand-in'} sizes, grown in ${(ms / 1000).toFixed(2)} s`, JSON.stringify(st.times));
 
 // meshes
@@ -40,7 +40,7 @@ J.routes.forEach((R, i) => { let c = 9, at = null, by = '', L = 0; R.forEach((p,
 const s0 = J.spawn, f = [-Math.sin(s0.yaw), -Math.cos(s0.yaw)]; let clearAhead = 9, ahead = ''; for (let d = -0.5; d < 9; d += 0.25) { const g = gap(s0.p[0] + f[0] * d, s0.p[1] + 0.1, s0.p[2] + f[1] * d, 1.5); if (g[0] < clearAhead) { clearAhead = g[0]; ahead = `${g[1]} ${d} m ahead`; } } const w0 = J.windows[0], D = Math.hypot(w0.c[0] - s0.p[0], w0.c[2] - s0.p[2]); ok('start clear, first window ahead', clearAhead > 0.6 && D > 9 && D < 15 && ((w0.c[0] - s0.p[0]) * f[0] + (w0.c[2] - s0.p[2]) * f[1]) / D > 0.98, `${clearAhead.toFixed(2)} m clear (${ahead}), window ${D.toFixed(1)} m away`);
 
 // light
-ok('sun on the ground', st.sunlit > 0.07 && st.sunlit < 0.15, `${(st.sunlit * 100).toFixed(1)}% (${(st.bright * 100).toFixed(1)}% of it in clear sun)`); const K = J.sky, at = (x, y, z) => { const i = [x, y, z].map((v, k) => Math.round((v - K.o[k]) / K.step)); return K.v[(i[2] * K.n[1] + i[1]) * K.n[0] + i[0]]; }, floor = [], mid = []; for (let x = -80; x <= 80; x += 4) for (let z = -80; z <= 80; z += 4) { floor.push(at(x, J.height(x, z) + 1.5, z)); mid.push(at(x, J.height(x, z) + 14, z)); } const q = (l, p) => l.sort((a, b) => a - b)[Math.floor(l.length * p)]; ok('sky grid', K.v.length === K.n[0] * K.n[1] * K.n[2] && q(floor, 0.5) < 90, `${K.n.join(' x ')}; of 255, 1.5 m up: ${[0.05, 0.5, 0.95].map(p => q(floor, p)).join(' / ')}, 14 m up: ${[0.05, 0.5, 0.95].map(p => q(mid, p)).join(' / ')}, above the trees ${at(0, 44, 0)}`);
+ok('sun on the ground', st.sunlit > 0.07 && st.sunlit < (arena === 'jungle' ? 0.15 : 0.2), `${(st.sunlit * 100).toFixed(1)}% (${(st.bright * 100).toFixed(1)}% of it in clear sun)`); const K = J.sky, at = (x, y, z) => { const i = [x, y, z].map((v, k) => Math.round((v - K.o[k]) / K.step)); return K.v[(i[2] * K.n[1] + i[1]) * K.n[0] + i[0]]; }, floor = [], mid = []; for (let x = -80; x <= 80; x += 4) for (let z = -80; z <= 80; z += 4) { floor.push(at(x, J.height(x, z) + 1.5, z)); mid.push(at(x, J.height(x, z) + 14, z)); } const q = (l, p) => l.sort((a, b) => a - b)[Math.floor(l.length * p)]; ok('sky grid', K.v.length === K.n[0] * K.n[1] * K.n[2] && q(floor, 0.5) < 90, `${K.n.join(' x ')}; of 255, 1.5 m up: ${[0.05, 0.5, 0.95].map(p => q(floor, p)).join(' / ')}, 14 m up: ${[0.05, 0.5, 0.95].map(p => q(mid, p)).join(' / ')}, above the trees ${at(0, 44, 0)}`);
 ok('fast enough', ms < 5000, `${(ms / 1000).toFixed(2)} s`); void HALF; void PLAY;
 
 if (!opt('quick')) { const B = growJungle(give), sum = J => { let h = 2166136261; const eat = a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i += 3) h = Math.imul(h ^ u[i], 16777619); }; eat(J.ground.h); J.bark.forEach(b => { eat(b.pos); eat(b.idx); eat(b.col); }); Object.keys(J.items).forEach(k => eat(J.items[k])); eat(J.sky.v); eat(Float64Array.from(J.tour.flat())); return (h >>> 0).toString(16); }; const a = sum(J), b = sum(B); ok('same seed, same jungle', a === b, a); }

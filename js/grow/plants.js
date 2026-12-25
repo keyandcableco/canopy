@@ -59,8 +59,8 @@ export class Garden {
   undergrowth(density, sun, trees, logs, soft = 1.8) {
     const { r, land, plan } = this, S = land.step, disc = R => { const a = r() * TAU, e = Math.sqrt(r()) * R; return [Math.cos(a) * e, Math.sin(a) * e]; };
     const spot = i => { if (i % 5 === 0) { const a = r() * TAU, e = r.in(PLAY - 6, HALF + 18); return [Math.cos(a) * e, Math.sin(a) * e]; } if (i % 5 < 3) return this.beside(r.pick(r.pick(plan.routes).path)); const e = Math.sqrt(r()) * (PLAY + 6), a = r() * TAU; return [Math.cos(a) * e, Math.sin(a) * e]; };
-    this.floor({ density: density * soft, each: density, sun, spot, trees, logs, room: (x, z) => Math.abs(x) < HALF && Math.abs(z) < HALF, edge: (x, z) => sat((Math.hypot(x, z) - PLAY + 4) / 8), mix: (x, z, k) => land.mix[(Math.round((z - land.z0) / S) * land.n + Math.round((x - land.x0) / S)) * 4 + k] / 255,
-      stream: z => { const i = Math.round((z + 150) * 2); return [land.sx[i], land.sw[i]]; }, banks: [-118, 118], bed: [-116, 116], stones: 70 * density, stoneAt: () => disc(HALF), stoneRoom: (x, z) => Math.hypot(x, z) <= HALF, wood: 34 * density, tries: 400, woodAt: () => disc(PLAY + 12), sticks: 850 * density });
+    this.floor({ density: density * soft, each: density, sun, spot, trees, logs, steep: !!land.arena?.gorge, room: (x, z) => Math.abs(x) < HALF && Math.abs(z) < HALF, edge: (x, z) => sat((Math.hypot(x, z) - PLAY + 4) / 8), mix: (x, z, k) => land.mix[(Math.round((z - land.z0) / S) * land.n + Math.round((x - land.x0) / S)) * 4 + k] / 255,
+      stream: z => { const i = Math.round((z + 150) * 2); return [land.sx[i], land.sw[i]]; }, banks: [-118, 118], bed: [-116, 116], stones: 70 * density, stoneAt: () => disc(HALF), stoneRoom: (x, z) => Math.hypot(x, z) <= HALF && !land.cliff(x, z), wood: 34 * density, tries: 400, woodAt: () => { let p = disc(PLAY + 12); while (land.cliff(...p)) p = disc(PLAY + 12); return p; }, sticks: 850 * density });
   }
   beside(p) { const r = this.r, a = r() * TAU, e = 1.6 + r() * r() * 11; return [p[0] + Math.cos(a) * e, p[2] + Math.sin(a) * e]; }          // somewhere near a point of a route
 

@@ -1,4 +1,4 @@
-// node tools/test-fight.mjs [craft | nav | fights] [--seeds n] [--rival id] [--player id] [--jobs n] [--log]: the dogfight without a picture.
+// node tools/test-fight.mjs [craft | nav | fights] [--arena flooded|gorge|hall] [--seeds n] [--rival id] [--player id] [--jobs n] [--log]: the dogfight without a picture.
 //   craft    the rival's machine: hover, climb, speed, stopping, turning, wild sticks (js/fight/rival-spec.js)
 //   nav      its map of the open air against the real solids, how long it takes to make, the search for a way round
 //   fights   whole fights in the jungle of seed 7 against scripted people. They see late, their hands are slow and shaky, and they act through sticks and triggers only.
@@ -17,7 +17,7 @@ import { growJungle } from '../js/grow/index.js';
 import { PLAY, SEED } from '../js/const.js';
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf('--' + n); return i < 0 ? d : args[i + 1]; }, only = isMainThread && args[0] && !args[0].startsWith('-') ? args[0] : '', D2R = Math.PI / 180, R2D = 1 / D2R, F60 = 1 / 60, clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 let fails = 0; const ok = (name, v, lo, hi, unit = '') => { const good = v >= lo && v <= hi; if (!good) fails++; console.log(`  ${good ? 'ok  ' : 'FAIL'} ${name.padEnd(58)} ${v.toFixed(2).padStart(8)} ${unit.padEnd(6)} (${lo} to ${hi})`); };
-const grow = () => growJungle({ seed: SEED, meshes: JSON.parse(fs.readFileSync(new URL('../assets/assets.json', import.meta.url), 'utf8')).meshes });
+const grow = () => growJungle({ seed: SEED, arena: (isMainThread ? opt('arena', 'jungle') : (a => a.includes('--arena') ? a[a.indexOf('--arena') + 1] : 'jungle')(workerData.args)), meshes: JSON.parse(fs.readFileSync(new URL('../assets/assets.json', import.meta.url), 'utf8')).meshes });
 
 // ---------------------------------------------------------------- the machine
 const S0 = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 }, tilt = q => Math.acos(Math.min(1, q.up([0, 0, 0])[1])) * R2D;

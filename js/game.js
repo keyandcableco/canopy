@@ -20,14 +20,16 @@ import { Nav } from './fight/nav.js';
 import { FightFx } from './fight/fx.js';
 import { Noises } from './fight/noises.js';
 import { Display } from './fight/display.js';
+import { ARENAS, PICKS } from './grow/arenas.js';
 import { Journey, TUNE, STAGE, LAST } from './journey/journey.js';
 import { Posts } from './journey/posts.js';
-import { shine, hour, breathe, Lightning } from './render/lights.js';
+import { shine, hour, breathe, air, Lightning } from './render/lights.js';
 const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id), clamp = (v, a, b) => v < a ? a : v > b ? b : v, painted = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
 // ---------------------------------------------------------------- settings
 const slow = () => { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''; g.getExtension('WEBGL_lose_context')?.loseContext(); return /intel|llvmpipe|swiftshader/i.test(n); } catch { return false; } };
-const S = Object.assign({ view: 'fpv', tilt: 15, blades: 3, vol: 0.7, osd: true }, load('set') || {}); S.flight = Object.assign({ radio: 'level', pad: 'easy', keys: 'easy' }, S.flight); S.fight = Object.assign({ rival: 'rookie', damage: 'parts', goal: 5, lock: true }, S.fight); S.auto = Object.assign({ radio: true, pad: false, keys: false }, S.auto);      // auto: the guns fire by themselves when they are on target (a radio has no triggers)
+const S = Object.assign({ view: 'fpv', tilt: 15, blades: 3, vol: 0.7, osd: true, arena: 'jungle' }, load('set') || {}); S.flight = Object.assign({ radio: 'level', pad: 'easy', keys: 'easy' }, S.flight); S.fight = Object.assign({ rival: 'rookie', damage: 'parts', goal: 5, lock: true }, S.fight); S.auto = Object.assign({ radio: true, pad: false, keys: false }, S.auto);      // auto: the guns fire by themselves when they are on target (a radio has no triggers)
+if (ARENAS[Q.get('arena')]) S.arena = Q.get('arena'); if (!ARENAS[S.arena]) S.arena = 'jungle';
 const card = slow() ? 'slow' : 'fast'; S.picture = Object.assign({ slow: 'low', fast: 'high' }, S.picture); let quality = Q.get('q') || S.picture[card];      // chosen apart for each graphics card, as serve.py --intel shares these settings
 const keep = () => save('set', S), cycle = (list, now, d) => list[(list.indexOf(now) + d + list.length) % list.length], nameOf = (list, id) => list.find(x => x.id === id).name;
 const NOTES = { 1: 'Left stick: yaw and pitch. Right stick: roll and throttle.', 2: 'Left stick: yaw and throttle. Right stick: roll and pitch.', 3: 'Left stick: roll and pitch. Right stick: yaw and throttle.', 4: 'Left stick: roll and throttle. Right stick: yaw and pitch.' }, WORDS = { 2: 'Two blades', 3: 'Three blades', 4: 'Four blades' };
@@ -37,6 +39,7 @@ const seed = +(Q.get('seed') || SEED), bed = () => +(Q.get('seed') || load('bed'
 const saved = () => (load('trip') || {})[bed()] || null, keepTrip = s => save('trip', { ...load('trip'), [bed()]: s && { ...s, lit: { ...s.lit } } }), masts = () => { const s = saved(); return s ? Object.keys(s.lit).filter(m => +m).length : 0; }, some = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');      // the journey: where you are on it, and how many masts you have lit
 const rows = [
   { id: 'resume', label: 'Resume' },
+  { id: 'arena', label: 'Arena', value: () => nameOf(PICKS, S.arena), turn: d => { S.arena = pickOf(PICKS, S.arena, d); keep(); }, note: () => PICKS.find(a => a.id === S.arena).note + '.' + (here() ? '' : ' Pick Start again to go there.'), when: () => round() && !Q.has('plain') },
   { id: 'rival', label: 'Rival', value: () => nameOf(RIVALS, S.fight.rival), turn: d => setFight('rival', pickOf(RIVALS, S.fight.rival, d)), note: () => RIVALS.find(r => r.id === S.fight.rival).note + '.' + (fight && fight.rival.id !== S.fight.rival ? ' From the next fight on.' : ''), when: duel },
   { id: 'damage', label: 'Damage', value: () => nameOf(DAMAGE, S.fight.damage), turn: d => setFight('damage', pickOf(DAMAGE, S.fight.damage, d)), note: () => DAMAGE.find(r => r.id === S.fight.damage).note + '.' + (fight && fight.damage !== S.fight.damage ? ' From the next fight on.' : ''), when: duel },
   { id: 'goal', label: 'First to', value: () => String(S.fight.goal), turn: d => setFight('goal', cycle(GOALS, S.fight.goal, d)), note: () => fight && fight.goal !== S.fight.goal ? 'From the next fight on.' : '', when: duel },
@@ -61,7 +64,7 @@ const rows = [
 
 // ---------------------------------------------------------------- what there is
 const canvas = $('view'), hud = new Hud($('osd')), eye = new Eye(), menu = new Menu($('ui'), rows, { pick: id => { if (state === 'result') state = 'pause'; if (id === 'resume') resume(); if (id === 'again') { resume(); again(); } if (id === 'fight' || id === 'free' || id === 'cruise' || id === 'journey') play_(id); if (id === 'camp') { resume(); home(); } if (id === 'river') another(); }, alone: round, play: id => start(startKey || 'keys', startKind || 'keys', id) }), L = { fpv: 0, blur: 0, noise: 0, static: 0, snow: 0 };
-let stage, J, flight, craft, line, sound, state = 'load', dev = 'keys', kind = 'keys', t = 0, last = 0, glitch = 0, ramp = 1, clicked = false, frozen = false, dirty = 0, picks = {}, flick = 0, flickT = 0, gone = false, fight = null, fx, noises, display, held = false;
+let grow, stage, J, flight, craft, line, sound, state = 'load', dev = 'keys', kind = 'keys', t = 0, last = 0, glitch = 0, ramp = 1, clicked = false, frozen = false, dirty = 0, picks = {}, flick = 0, flickT = 0, gone = false, fight = null, fx, noises, display, held = false;
 const PIECE = 60, HERE = [0, 0]; let R = null, trip = null, posts = null, homeT = 0, beepT = 0, linkT = 0, O = HERE, crafts = {}, best = 0;      // best: the furthest piece of the river
 if (!S.osd) hud.toggle();
 addEventListener('error', e => console.error('PAGE ' + e.message + ' ' + (e.filename || '') + ':' + e.lineno)); addEventListener('unhandledrejection', e => console.error('PAGE ' + (e.reason && e.reason.stack || e.reason)));
@@ -71,7 +74,7 @@ async function begin() {
   if (Q.has('plain')) { const m = await import('./fly/stand-in.js'); growJungle = m.growJungle; Stage = await m.plainStage(); } else [{ Stage }, { growJungle }] = await Promise.all([import('./render/stage.js'), import('./grow/index.js')]);
   const part = (a, b, what) => k => menu.progress(a + (b - a) * clamp(k, 0, 1), what); stage = new Stage(canvas, { quality }); fit();
   part(0.02, 0.02, 'Bringing in leaves and bark')(0); await stage.load(f => 'assets/' + f, part(0.02, 0.5)); menu.progress(0.52, 'Growing the jungle'); await painted();
-  J = await growJungle({ seed, meshes: stage.meshes, density: 1, surfaces: stage.assets?.json?.surfaces }); menu.progress(0.72, 'Letting the light in'); await painted(); await stage.setWorld(J, part(0.72, 0.92)); menu.progress(0.93, 'Listening'); await painted();
+  grow = () => growJungle({ seed, arena: S.arena, meshes: stage.meshes, density: 1, surfaces: stage.assets?.json?.surfaces }); J = await grow(); menu.progress(0.72, 'Letting the light in'); await painted(); await stage.setWorld(J, part(0.72, 0.92)); menu.progress(0.93, 'Listening'); await painted();
   flight = new Flight(J, { flight: S.flight.keys, blades: S.blades, sprung: true }); flight.on = ON; line = loopLine(J.tour); eye.s = nearestOn(line, J.spawn.p);
   sound = new Sound(); await sound.begin(J, S.blades); sound.volume(S.vol); noises = new Noises(sound); fx = new FightFx(stage, J); display = new Display($('osd'), stage); menu.progress(0.97, 'Spinning up'); await painted(); if (J.routes) Nav.of(J);
   // the quad, and one picture of it now, so nothing is built in the middle of the first flight
@@ -82,21 +85,23 @@ async function begin() {
 function glance() { craft.root.visible = true; eye.chase(0.016, flight.pose, flight.quad, flight.J.solids, aspect()); lens(0, 0); look(); sky(0); craft.update(0, flight.pose, flight.quad.mw, O); if (R && posts) { stage.sparks?.clear(); stage.flashes?.clear(); posts.update(0.016, R, trip, eye.p, O); } stage.render(0.016, 0); craft.root.visible = false; }
 // to the river, from its piece k on (s: on the journey, from where that says), or back to the round jungle (null), behind the loading page. What was there before gives its memory back
 async function travel(k, s = null) {
-  duelOff(); sound.frame(0, null, eye.p, eye.yaw, false, 0, 1); noises.frame(0, null, null, eye.p, eye.yaw, false, 1); state = 'load'; hud.visible = false; craft.root.visible = false; menu.show('load'); menu.progress(0, k === null ? 'Back to the jungle' : 'Up the river'); await painted(); const part = (a, b, what) => x => menu.progress(a + (b - a) * clamp(x, 0, 1), what); if (R) { R.end(); R = null; trip = null; homeT = 0; }
+  duelOff(); sound.frame(0, null, eye.p, eye.yaw, false, 0, 1); noises.frame(0, null, null, eye.p, eye.yaw, false, 1); state = 'load'; hud.visible = false; craft.root.visible = false; menu.show('load'); menu.progress(0, k !== null ? 'Up the river' : here() ? 'Back to the jungle' : 'Growing ' + nameOf(PICKS, S.arena).replace(/^\w/, c => c.toLowerCase())); await painted(); const part = (a, b, what) => x => menu.progress(a + (b - a) * clamp(x, 0, 1), what); if (R) { R.end(); R = null; trip = null; homeT = 0; }
   if (k !== null) {
     const { River } = Q.has('plain') ? await import('./fly/stand-in.js') : await import('./grow/river.js'), N = new River({ seed: bed(), meshes: stage.meshes, surfaces: stage.assets?.json?.surfaces }); try { await N.begin(k, part(0.02, 0.6, 'Growing the banks')); await stage.setRiver(N, part(0.6, 0.94, 'Letting the light in')); } catch (e) { N.end(); throw e; }
     R = N; best = k; const o = { flight: S.flight[kind], sprung: kind !== 'radio', radio: kind === 'radio' }; flight = s ? upstream(R, TUNE.pack, o) : upriver(R, o); flight.on = ON; if (s) { trip = new Journey(R, flight, s); trip.on = TRIP; trip.begin(); } posts ||= new Posts(stage); posts.begin(); if (!crafts.seven) { crafts.seven = new Craft(stage, 3, true); stage.scene.add(crafts.seven.root); } craft = crafts.seven; eye.craft = CRUISER; sound.enter(R, CRUISER); sound.setBlades(3);
-  } else { posts?.hide(); await stage.setWorld(J, part(0.05, 0.94, 'Letting the light in')); flight = new Flight(J, { flight: S.flight[kind], blades: S.blades, sprung: kind !== 'radio', radio: kind === 'radio' }); flight.on = ON; craft = crafts.five; if (craft.n !== S.blades) craft.setBlades(S.blades); eye.craft = CRAFT; sound.enter(J); sound.setBlades(S.blades); }
+  } else { posts?.hide(); if (!here()) { J = await grow(); fx.J = J; line = loopLine(J.tour); part(0.3, 0.3, 'Letting the light in')(0); await painted(); if (J.routes) Nav.of(J); } await stage.setWorld(J, part(0.35, 0.94, 'Letting the light in')); flight = new Flight(J, { flight: S.flight[kind], blades: S.blades, sprung: kind !== 'radio', radio: kind === 'radio' }); flight.on = ON; craft = crafts.five; if (craft.n !== S.blades) craft.setBlades(S.blades); eye.craft = CRAFT; sound.enter(J); sound.setBlades(S.blades); }
   craft.setTilt(S.tilt); hud.river(!!R, trip); menu.progress(0.96, 'Spinning up'); for (let i = 0; i < 5; i++) { eye.fresh = true; glance(); await painted(); } if (stage.snap) stage.snap(); menu.progress(1); last = performance.now();
 }
 // to where you had come. If the river does not grow there, a little before it, or from its beginning
 async function upwards() { const k = reached(); for (const j of new Set([k, Math.max(0, k - 6), 0])) try { return await travel(j); } catch (e) { if (!j) throw e; console.error(e); } }
 // on the journey, to the mast you were at last. If the river does not grow there, to the one before it
 async function onwards(s = saved()) { s = s ? { ...s } : { at: 0, soc: 1, lit: {} }; for (;;) try { return await travel(Journey.piece(s), s); } catch (e) { if (!s.at) throw e; console.error(e); s.at--; } }
-const there = what => what === 'cruise' ? R && !trip : what === 'journey' ? !!trip : !R;      // is this the world for it already
+const here = () => !J?.arena || J.arena === S.arena;      // is the round jungle the arena that was picked
+const there = what => what === 'cruise' ? R && !trip : what === 'journey' ? !!trip : !R && here();      // is this the world for it already
 // into the world that a way to play needs. False if the river would not load: then it is the round jungle, and free flight
 async function reach(what) {
-  try { if (what === 'cruise') await upwards(); else if (what === 'journey') await onwards(); else if (R) await travel(null); return true; } catch (e) { console.error(e); try { await travel(null); } catch (e) { menu.fail('It would not load. Close the window and start Canopy again.'); throw e; } setTimeout(() => hud.say('THE RIVER WOULD NOT LOAD', '', 4), 300); return false; }
+  const river = what === 'cruise' || what === 'journey';
+  try { if (what === 'cruise') await upwards(); else if (what === 'journey') await onwards(); else if (!there(what)) await travel(null); return true; } catch (e) { console.error(e); try { if (!river) S.arena = 'jungle'; await travel(null); } catch (e) { menu.fail('It would not load. Close the window and start Canopy again.'); throw e; } setTimeout(() => hud.say(river ? 'THE RIVER WOULD NOT LOAD' : 'THE ARENA WOULD NOT LOAD', '', 4), 300); return false; }
 }
 const aspect = () => innerWidth / innerHeight;
 // on a big screen the jungle is drawn at no more than 1080 lines and stretched (the figures over it stay sharp): four times the pixels would be a quarter of the frames
@@ -121,7 +126,7 @@ function off() { if (trip) { trip.begin(); homeT = 0; } else flight.start(); }
 function duelOn() { duelOff(); if (!J.routes) { flight.start(); return; } fight = new Fight(J, flight, S.fight); fight.on = onFight; for (const x of [fx, noises, display]) x.begin(fight); fight.start(); }
 function duelOff() { if (!fight) return; fight.end(); fight = null; for (const x of [fx, noises, display]) x.end(); }
 async function play_(what) { if (state === 'load') return; if (!there(what) && !await reach(what)) what = 'free'; state = 'pause'; resume(); if (what === 'fight') duelOn(); else { duelOff(); off(); } glitch = 0.9; cut(); hud.hush(); }
-async function again() { if (trip) { keepTrip(null); trip = null; await play_('journey'); return; } if (R) { keepRiver(0); best = 0; if (Math.floor(-flight.home.p[2] / PIECE) || !R.ready(flight.home.p[2])) { await reach('cruise'); state = 'pause'; resume(); } } if (fight) duelOn(); else flight.start(); glitch = 0.9; cut(); hud.hush(); }
+async function again() { if (trip) { keepTrip(null); trip = null; await play_('journey'); return; } if (R) { keepRiver(0); best = 0; if (Math.floor(-flight.home.p[2] / PIECE) || !R.ready(flight.home.p[2])) { await reach('cruise'); state = 'pause'; resume(); } } if (!R && !here()) { await play_(fight ? 'fight' : 'free'); return; } if (fight) duelOn(); else flight.start(); glitch = 0.9; cut(); hud.hush(); }
 // back to the last camp with a fresh pack: at once if it still stands behind you, else behind the loading page
 function home() { if (trip) return rejoin(trip.toCamp()); }
 // to the mast or camp that s says
@@ -190,9 +195,9 @@ function lens(fpv, dt) {
   L.fpv = fpv; L.blur = fpv > 0.9 ? 0.6 : 0.5; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = state === 'pause' ? 0 : clamp(s, 0, 1); L.snow = trip && state === 'play' ? trip.snow : 0; stage.lens(L);
 }
 function look() { const c = stage.camera; O = R ? stage.follow(eye.p[0], eye.p[2]) : HERE; c.position.set(eye.p[0] - O[0], eye.p[1], eye.p[2] - O[1]); c.quaternion.set(eye.q[0], eye.q[1], eye.q[2], eye.q[3]); if (Math.abs(c.fov - eye.fov) > 0.01) { c.fov = eye.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(); }
-// the light: up the river it goes with the distance, a day from the first camp to the last (js/render/lights.js)
+// the light: up the river it goes with the distance, a day from the first camp to the last (js/render/lights.js); every arena has its own (js/grow/arenas.js)
 const bolt = new Lightning(), rumble = (wait, near) => sound?.thunder(wait, near);
-function sky(dt) { const l = stage.look; if (!l) return; if (R) breathe(shine(l, ...hour(-eye.p[2])), R.seed, -eye.p[2]); else shine(l, 'morning'); bolt.step(dt, l, rumble); if (sound) { sound.rain = l.rain; sound.night = l.night; } }
+function sky(dt) { const l = stage.look; if (!l) return; if (R) breathe(shine(l, ...hour(-eye.p[2])), R.seed, -eye.p[2]); else { const A = ARENAS[J.arena || 'jungle']; shine(l, A.light); if (A.air) air(l, A.air); } bolt.step(dt, l, rumble); if (sound) { sound.rain = l.rain; sound.night = l.night; } }
 function draw(dt) {
   view(dt); look(); sky(dt); const on = state === 'play' || state === 'pause' || state === 'result', chase = on && S.view === 'chase'; craft.root.visible = on; craft.seen = chase; if (on) craft.update(dt, flight.pose, flight.quad.mw, O); fx.update(dt, fight, on && !R ? flight : null, eye.p); if (R) { posts.update(dt, R, trip, eye.p, O); if (posts.tick && state === 'play') { const p = posts.tick.p; if (Math.hypot(p[0] - eye.p[0], p[1] - eye.p[1], p[2] - eye.p[2]) < 70) sound.beacon(p); } } stage.render(dt, t);
   if (on && state !== 'result') { hud.update(dt, flight, gate, S.view === 'fpv', fight); display.update(dt, fight, flight, S.view === 'fpv', trip, O); } noises.frame(dt, fight, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', state === 'pause' ? 0 : 1); sound.frame(dt, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', Math.max(L.static, L.snow * 0.55), state === 'pause' ? 0 : 1);

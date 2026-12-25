@@ -41,7 +41,9 @@ const N = EDGE * 2 / STEP + 1;
 const COURSE = [[-150, 8], [-122, -4], [-96, 6], [-72, -6], [-50, -13.5], [-26, -9], [-11, 1], [2, 6.5], [15, 4.6], [27, -3.5], [39, -13], [51, -13], [64, -18], [84, -10], [108, -20], [150, -12]];
 
 export class Land {
-  constructor(seed) {
+  // arena: what is different there (arenas.js), or null for the jungle as it always was
+  constructor(seed, arena = null) {
+    this.arena = arena;
     const r = rng(seed, 'land'), nz = noise(seed ^ 0x51ab); this.nz = nz; this.waterY = 0;
     const pts = COURSE.map(([z, x], i) => [z, x + (Math.abs(z - 27) < 30 ? 0.4 : 2) * r.bell()]);
     this.sx = new Float32Array(601); this.sw = new Float32Array(601);          // the stream's middle and half width, every half metre of z from -150
@@ -64,7 +66,22 @@ export class Land {
     for (let i = Math.max(0, near - 40), e = Math.min(600, near + 40); i <= e; i += 2) { const dx = x - this.sx[i], dz = z + 150 - i * 0.5, d = dx * dx + dz * dz; if (d < best) { best = d; bi = i; } }
     return [Math.sqrt(best), this.sw[bi]];
   }
-  raw(x, z) { const { n2 } = this.nz, [d, w] = this.stream(x, z); return carve(n2, x, z, hills(n2, x, z) + 3.4 * smooth(84, 124, Math.hypot(x, z)), d, w); }          // the rim rises, so the end of the patch is never on the skyline
+  raw(x, z) { const { n2 } = this.nz, [d, w] = this.stream(x, z), A = this.arena; if (A) return this.other(x, z, d, w, A); return carve(n2, x, z, hills(n2, x, z) + 3.4 * smooth(84, 124, Math.hypot(x, z)), d, w); }          // the rim rises, so the end of the patch is never on the skyline
+  other(x, z, d, w, A) { let h = hills(this.nz.n2, x, z, A.relief); if (A.flood) h = h * 0.62 - 3.5; return carve(this.nz.n2, x, z, h + 3.4 * smooth(84, 124, Math.hypot(x, z)), d, w); }
+  // rock, `high` metres of it, wherever there is no stream and no way: a net of canyons. ways: the routes that run along their bottoms, each a closed line of points [x, z]
+  rock(high, ways) {
+    const { n2 } = this.nz, C = 8, G = new Map(), key = (a, b) => a * 4096 + b, cell = v => Math.floor((v + EDGE) / C) + 4; for (const W of ways) W.forEach((p, i) => { const q = W[(i + 1) % W.length], k = key(cell(p[0]), cell(p[1])); (G.get(k) || G.set(k, []).get(k)).push([p[0], p[1], q[0] - p[0], q[1] - p[1]]); });
+    for (let k = 0, o = 0; k < N; k++) for (let i = 0; i < N; i++, o++) {
+      const x = -EDGE + i * STEP, z = -EDGE + k * STEP, [d, w] = this.stream(x, z), wob = 1.8 * n2(x / 27, z / 27 + 4) + 1.1 * n2(x / 9.5 + 3, z / 9.5) + 0.55 * n2(x / 3.9, z / 3.9 + 6); let q = d - (w + 5.4 + wob); if (q <= 0) continue;
+      let e = 256; const a = cell(x), b = cell(z); for (let u = a - 2; u <= a + 2; u++) for (let v = b - 2; v <= b + 2; v++) for (const p of G.get(key(u, v)) || []) { const X = x - p[0], Z = z - p[1], t = sat((X * p[2] + Z * p[3]) / (p[2] * p[2] + p[3] * p[3] || 1)), D = (X - p[2] * t) ** 2 + (Z - p[3] * t) ** 2; if (D < e) e = D; } q = Math.min(q, Math.sqrt(e) - Math.max(5.2, 6.4 + 0.8 * wob)); if (q <= 0) continue;
+      const step = 0.5 + 0.12 * n2(x / 40, z / 40 + 11), ledge = 1.6 + 2.6 * sat(0.5 + 0.9 * n2(z / 17, 5)), y = high * (1 + 0.13 * n2(x / 33 + 9, z / 33)) * (step * smooth(0, 2.7, q) + (1 - step) * smooth(2.4 + ledge, 5.6 + ledge, q));          // as in country.js: a first cliff, a ledge, a second one
+      this.h[o] += y + 0.3 * sat(y / 3) * (1 - smooth(5 + ledge, 8 + ledge, q)) * Math.sin(y * 2.7 + 3 * n2(x / 15, z / 15 + 2));
+    }
+  }
+  // too steep for a tree
+  cliff(x, z) { return !!this.arena?.gorge && this.slope(x, z, 0.8)[1] < 0.62; }
+  // the ground, or the water over it
+  deck(x, z) { const h = this.height(x, z); return this.arena && h < this.waterY ? this.waterY : h; }
   // earth pushed up: a mound (x, z, how far, how high) or, with a second end, a ridge along a root
   bump(x, z, rad, high, x1 = x, z1 = z) { this.bumps.push([x, z, rad, high, x1, z1]); }
   settle() { for (const b of this.bumps) heap(this, b); }

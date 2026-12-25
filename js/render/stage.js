@@ -58,7 +58,7 @@ export class Stage {
 
   async setWorld(jungle, onProgress = () => {}) {
     if (this.river) { this.world.on = {}; this.river.close(); this.river = null; this.forest = this.round; this.O[0] = this.O[1] = 0; this.sun.drop(); this.sun = new SunMap(this.g, SUN, QUALITY[this.quality].sun); Object.assign(this.p, this.lit()); }
-    const q = QUALITY[this.quality], { g, gl, forest: F, sun: S } = this, G = jungle.ground; await g.ready(); this.world = jungle; onProgress(.05); F.setWorld(jungle, { density: q.density }); onProgress(.5); await new Promise(r => setTimeout(r, 0));
+    const q = QUALITY[this.quality], { g, gl, forest: F, sun: S } = this, G = jungle.ground; F.walled(!!jungle.lift); await g.ready(); this.world = jungle; onProgress(.05); F.setWorld(jungle, { density: q.density }); onProgress(.5); await new Promise(r => setTimeout(r, 0));
     let y0 = 1e9, y1 = -1e9; for (const h of G.h) if (h < y0) y0 = h; for (const set of [F.bark, F.cell]) for (let i = 0; i < set.n; i++) y1 = Math.max(y1, set.box[i * 6 + 4]); this.low = y0; this.top = y1; S.fit(HALF, y0 - 1, y1 + 1); S.volumes(jungle.sky);
     F.setDetail(q.lod, q.reach); this.writeFrame(0, 0); g.bind(S.fb, S.size, S.size); gl.clearDepth(1); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); F.drawShadow(this.quality === 'high' ? 1 : 2); onProgress(.85); await new Promise(r => setTimeout(r, 0));
     S.drawVolume(); this.fresh = true; F.fall = q.fall; F.litter = q.litter; onProgress(1);

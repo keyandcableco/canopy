@@ -55,7 +55,7 @@ export class Keep {
 }
 
 export function makePlan(seed, land) {
-  const r = rng(seed, 'plan'), nz = land.nz, wins = [], trees = [], logs = [], figs = [], keep = new Keep();
+  const r = rng(seed, 'plan'), nz = land.nz, wins = [], trees = [], logs = [], figs = [], keep = land.arena ? new Keep([-98, -6, -98], [197, 46 + Math.ceil(1.3 * (land.arena.gorge || 0)), 197]) : new Keep();
   // --- windows: place, way through, size
   const routes = ROUTES.map((R, ri) => {
     const at = R.at.map(([x, z, up, make, o = {}]) => ({ x: x + (o.fix ? 0 : 1.6 * r.bell()), z: z + (o.fix ? 0 : 1.6 * r.bell()), up: up * (o.fix || up < 2.6 ? 1 : r.in(0.92, 1.08)), make, o }));
@@ -79,27 +79,28 @@ export function makePlan(seed, land) {
     out.push([q[0], q[1], B, -s]); return out;
   }
   for (const R of routes) R.flat = way(R);
+  if (land.arena?.gorge) land.rock(land.arena.gorge, routes.filter(R => R.level < 3).map(R => R.flat));
   const flat = routes.flatMap(R => R.flat), road = (x, z) => { let b = 1e9; for (const p of flat) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < b) b = d; } return Math.sqrt(b); };
   // --- the trees the windows hang on
-  const giant = (x, z, R, p) => { const t = new Tree(r, nz, 'giant', x, z, R, r.in(30, 34) + R * 5.5, { crown: 10.6 + R * 3.4 + r.in(0, 2.4), ...p }); trees.push(t); return t; };
+  const giant = (x, z, R, p) => { const t = new Tree(r, nz, 'giant', x, z, R, r.in(30, 34) + R * 5.5, { crown: 10.6 + R * 3.4 + r.in(0, 2.4), ...p }); trees.push(t); return t; }, { big: stout = 1, gap = 13, few = 1 } = land.arena || {};
   const mid = (x, z, R, H, p) => { const t = new Tree(r, nz, 'mid', x, z, R, H, { crown: r.in(2.6, 3.4) + R * 4.5, ...p }); trees.push(t); return t; };
   const beside = (W, p, y, make) => { const t = make(0, 0), o = t.off(y); t.x = W.x + W.u[0] * p - o[0]; t.z = W.z + W.u[2] * p - o[1]; t.of = W; t.at = [p, y]; return t; };
-  const [lx, lz] = fromStart(-5.6, 9.2), [rx, rz] = fromStart(7.6, 4.4); giant(lx, lz, 1.08, { of: 'start' }); giant(rx, rz, 0.92, { of: 'start' });
+  const [lx, lz] = fromStart(-5.6, 9.2), [rx, rz] = fromStart(7.6, 4.4); giant(lx, lz, 1.08 * stout, { of: 'start' }); giant(rx, rz, 0.92 * stout, { of: 'start' });
   for (const W of wins) {
     const s = W.side, first = W === wins[0];
-    if (W.make === 'arch') { const R = first ? 1.18 : r.in(0.75, 1.1); W.host = beside(W, s * (W.a + R * 1.35 + 0.35), W.up, (x, z) => giant(x, z, R)); }
-    else if (W.make === 'limb') { const R = r.in(0.6, 0.95); W.host = beside(W, 0, W.up, (x, z) => giant(x, z, R)); const p = s * (W.a + W.host.rad(W.up) * 1.08 + r.in(0.1, 0.35)); W.host.x += W.u[0] * p; W.host.z += W.u[2] * p; W.host.at[0] = p; }
+    if (W.make === 'arch') { const R = (first ? 1.18 : r.in(0.75, 1.1)) * stout; W.host = beside(W, s * (W.a + R * 1.35 + 0.35), W.up, (x, z) => giant(x, z, R)); }
+    else if (W.make === 'limb') { const R = r.in(0.6, 0.95) * stout; W.host = beside(W, 0, W.up, (x, z) => giant(x, z, R)); const p = s * (W.a + W.host.rad(W.up) * 1.08 + r.in(0.1, 0.35)); W.host.x += W.u[0] * p; W.host.z += W.u[2] * p; W.host.at[0] = p; }
     else if (W.make === 'fork') { const R = r.in(0.27, 0.36) + W.up * 0.012 + W.a * 0.05; W.host = beside(W, s * W.a * 0.26, W.up - W.b, (x, z) => mid(x, z, R, W.up + r.in(9, 12), { fork: W, amp: 0.25 })); }
-    else if (W.make === 'vine') { const big = r() < 0.5; W.posts = [-1, 1].map(k => { const R = (k === W.side) === big ? r.in(0.55, 0.8) : r.in(0.2, 0.3), t = beside(W, 0, W.up, (x, z) => R > 0.5 ? giant(x, z, R) : mid(x, z, R, Math.max(W.up + 7, r.in(15, 21)))), p = k * (W.a + t.rad(W.up) + r.in(0.35, 0.95)); t.x += W.u[0] * p; t.z += W.u[2] * p; t.at[0] = p; return t; }); }
-    else if (W.make === 'lean') { const R = r.in(0.5, 0.75); W.host = beside(W, s * (W.a + R * 1.25 + 0.25), W.up + 2, (x, z) => giant(x, z, R, { fins: 5, low: 0.55 })); }
+    else if (W.make === 'vine') { const big = r() < 0.5; W.posts = [-1, 1].map(k => { const R = (k === W.side) === big ? r.in(0.55, 0.8) * stout : r.in(0.2, 0.3), t = beside(W, 0, W.up, (x, z) => R > 0.5 ? giant(x, z, R) : mid(x, z, R, Math.max(W.up + 7, r.in(15, 21)))), p = k * (W.a + t.rad(W.up) + r.in(0.35, 0.95)); t.x += W.u[0] * p; t.z += W.u[2] * p; t.at[0] = p; return t; }); }
+    else if (W.make === 'lean') { const R = r.in(0.5, 0.75) * stout; W.host = beside(W, s * (W.a + R * 1.25 + 0.25), W.up + 2, (x, z) => giant(x, z, R, { fins: 5, low: 0.55 })); }
   }
   for (const F of figs) { const t = new Tree(r, nz, 'giant', F.x, F.z, 1.0, 34, { crown: 10.5, fig: F, amp: 0.2, lx: 0, lz: 0 }); F.tree = t; trees.push(t); }
   // --- the other giants
   const far = (x, z, gap, list = trees) => list.every(t => Math.hypot(t.x - x, t.z - z) > gap), wet = (x, z) => land.stream(x, z);
   let n = trees.filter(t => t.kind === 'giant').length;
   for (let i = 0; i < 9000 && n < 74; i++) {          // first where you fly, then round the edge: fewer there, with wider crowns
-    const inner = i < 3000, x = r.in(-HALF + 2, HALF - 2), z = r.in(-HALF + 2, HALF - 2), out = Math.hypot(x, z) > PLAY - 2; if (inner === out || (inner && n > 41)) continue; const R = Math.pow(r(), 1.5) * 0.62 + (out ? 0.7 : 0.52);
-    if (!far(x, z, out ? 18 : 13, trees.filter(t => t.kind === 'giant')) || !far(x, z, 5)) continue; const [d, w] = wet(x, z); if (d < w + R + 1.2) continue;
+    const inner = i < 3000, x = r.in(-HALF + 2, HALF - 2), z = r.in(-HALF + 2, HALF - 2), out = Math.hypot(x, z) > PLAY - 2; if (inner === out || (inner && n > 41)) continue; const R = (Math.pow(r(), 1.5) * 0.62 + (out ? 0.7 : 0.52)) * stout;
+    if (land.cliff(x, z) || !far(x, z, out ? 18 : gap, trees.filter(t => t.kind === 'giant')) || !far(x, z, 5)) continue; const [d, w] = wet(x, z); if (d < w + R + 1.2) continue;
     if (road(x, z) < R * 1.3 + 2.3 || Math.hypot(x - S.x, z - S.z) < 9) continue; giant(x, z, R, out ? { crown: r.in(14, 17) } : {}); n++;
   }
   // --- earth: mounds at the giants' feet (their roots add ridges when they grow)
@@ -109,12 +110,13 @@ export function makePlan(seed, land) {
   for (const t of trees) t.y0 = land.height(t.x, t.z);
   // --- now the heights: the windows, then the ways between them
   for (const R of routes) R.list.forEach((W, i) => {
-    const g = (p, d) => land.height(W.x + W.u[0] * p + W.n[0] * d, W.z + W.u[2] * p + W.n[2] * d), low = W.up < 3.4, m = Math.min(W.a, W.b);
-    if (W.make === 'span') W.y = land.waterY + W.b + 0.22; else W.y = land.height(W.x, W.z) + W.up;
-    if (W.fig) W.y = land.height(W.fig.x, W.fig.z) + W.up;
+    const g = (p, d) => land.deck(W.x + W.u[0] * p + W.n[0] * d, W.z + W.u[2] * p + W.n[2] * d), low = W.up < 3.4, m = Math.min(W.a, W.b);
+    if (W.make === 'span') W.y = land.waterY + W.b + 0.22; else W.y = land.deck(W.x, W.z) + W.up;
+    if (W.fig) W.y = land.deck(W.fig.x, W.fig.z) + W.up;
     if (low && !W.fig) { const e = sat((g(0, 5) - g(0, -5)) / 10 / 0.24 * 0.5 + 0.5) * 0.48 - 0.24; W.n = unit(W.n[0], W.make === 'span' ? 0 : e, W.n[2]); }
     if (low) for (let d = -4.5; d <= 4.5; d += 0.5) for (const p of [-0.35, 0, 0.35]) W.y = Math.max(W.y, g(p * W.a, d) + 0.8 * m + 0.14 - W.n[1] / Math.hypot(W.n[0], W.n[2]) * d);
     if (W.make === 'arch' || W.make === 'lean') W.y = Math.max(W.y, g(0, 0) + W.b + 0.08);
+    if (land.arena?.gorge && W.make !== 'arch' && W.make !== 'lean' && W.make !== 'span') for (let d = -7; d <= 7; d += 0.5) for (const p of [-0.35, 0, 0.35]) W.y = Math.max(W.y, g(p * W.a, d) + 0.8 * m + 0.4);          // beside a wall: high enough to come away over it
   });
   for (const F of figs) { const y = Math.max(...F.wins.map(w => w.y)); for (const w of F.wins) w.y = y; }
   for (const R of routes) R.list.forEach((W, i) => { const L = R.list, A = L[(i + L.length - 1) % L.length], B = L[(i + 1) % L.length]; if (W.up >= 3.4 && !W.fig) { const s = (B.y - A.y) / (Math.hypot(B.x - W.x, B.z - W.z) + Math.hypot(W.x - A.x, W.z - A.z)); W.n = unit(W.n[0], Math.max(-0.2, Math.min(0.2, s * 0.9)), W.n[2]); }
@@ -122,22 +124,25 @@ export function makePlan(seed, land) {
   // hosts stand where the window's true height wants them
   for (const W of wins) for (const t of W.posts || (W.host ? [W.host] : [])) { const o = t.off(W.make === 'fork' ? W.c[1] - W.b - t.y0 : W.c[1] - t.y0); t.x = W.x + W.u[0] * t.at[0] - o[0]; t.z = W.z + W.u[2] * t.at[0] - o[1]; t.y0 = land.height(t.x, t.z); if (t.H < W.c[1] - t.y0 + 8) t.H = W.c[1] - t.y0 + 9; if (t.kind === 'mid') t.hb = Math.max(t.hb, W.c[1] - t.y0 + W.b + 2.2); }
   for (const R of routes) { const f = R.flat, L = R.list; let i = 0; R.path = [];
-    const ys = f.map(p => p[2] && p[2] !== 'start' ? p[2].c[1] + p[2].n[1] / Math.hypot(p[2].n[0], p[2].n[2]) * p[3] : p[2] === 'start' ? land.height(S.x, S.z) + 1.25 : null);
+    // (beside a wall the way has to rise before it is there: the highest ground within four points, then evened out over as many)
+    let floor = f.map(p => land.deck(p[0], p[1])); if (land.arena?.gorge) { floor = f.map(p => Math.max(...[[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]].map(o => land.deck(p[0] + o[0], p[1] + o[1])))); const m = f.length, D = [-4, -3, -2, -1, 0, 1, 2, 3, 4]; floor = floor.map((_, k) => Math.max(...D.map(d => floor[(k + d + m) % m]))); floor = floor.map((_, k) => D.reduce((s, d) => s + floor[(k + d + m) % m], 0) / 9); }
+    const ys = f.map(p => p[2] && p[2] !== 'start' ? p[2].c[1] + p[2].n[1] / Math.hypot(p[2].n[0], p[2].n[2]) * p[3] : p[2] === 'start' ? land.deck(S.x, S.z) + 1.25 : null);
     // between windows the height follows a curve with the windows' own slopes at its ends, and never comes nearer the ground than 1.1 m
     for (let a = 0; a < f.length; a++) if (ys[a] === null) { let b = a; while (b < f.length && ys[b] === null) b++; const y0 = ys[a - 1], y1 = ys[b % f.length], len = []; let s = 0; for (let k = a - 1; k < b; k++) { len.push(s); const q = f[(k + 1) % f.length]; s += Math.hypot(q[0] - f[k][0], q[1] - f[k][1]); }
-      const sl = W => W && W !== 'start' ? W.n[1] / Math.hypot(W.n[0], W.n[2]) : 0, m0 = sl(f[a - 1][2]) * s, m1 = sl(f[b % f.length][2]) * s; for (let k = a; k < b; k++) { const t = len[k - a + 1] / s, t2 = t * t, t3 = t2 * t; ys[k] = Math.max((2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * y1 + (t3 - t2) * m1, land.height(f[k][0], f[k][1]) + 1.15); } a = b; }
+      const sl = W => W && W !== 'start' ? W.n[1] / Math.hypot(W.n[0], W.n[2]) : 0, m0 = sl(f[a - 1][2]) * s, m1 = sl(f[b % f.length][2]) * s; for (let k = a; k < b; k++) { const t = len[k - a + 1] / s, t2 = t * t, t3 = t2 * t; ys[k] = Math.max((2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * y1 + (t3 - t2) * m1, floor[k] + 1.15); } a = b; }
     f.forEach((p, k) => R.path.push([p[0], ys[k], p[1]])); }
   // --- the routes' air
   for (const R of routes) { const P = R.path; for (let k = 0; k < P.length; k++) { const a = P[k], b = P[(k + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), m = Math.ceil(L / 0.7); for (let j = 0; j < m; j++) { const t = j / m, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), z = lerp(a[2], b[2], t); let q = R.room; for (const W of R.list) { const d = Math.hypot(x - W.c[0], y - W.c[1], z - W.c[2]); if (d < 7) q = Math.min(q, lerp(Math.min(W.a, W.b), R.room, smooth(1.2, 7, d))); } keep.add(x, y, z, q); } }
     if (R.level === 1) R.list.forEach((W, i) => { const V = R.list[(i + 1) % R.list.length], a = local(W, 0, 0, 4), b = local(V, 0, 0, -4), L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (W.fig !== V.fig || !W.fig) for (let s = 0; s < L; s++) keep.add(lerp(a[0], b[0], s / L), lerp(a[1], b[1], s / L), lerp(a[2], b[2], s / L), 0.4); }); }
   for (const W of wins) for (const d of [-4, -2.8, -1.6, -0.6, 0.6, 1.6, 2.8, 4]) { const m = Math.min(W.a, W.b), e = Math.max(W.a, W.b) - m, k = 1 - 0.12 * Math.abs(d); keep.add(...local(W, 0, 0, d), m); if (e > 0.1) for (const s of [-1, 1]) keep.add(...(W.a > W.b ? local(W, s * e * k, 0, d) : local(W, 0, s * e * k, d)), m * 0.97); }
-  keep.add(S.x, land.height(S.x, S.z) + 1.3, S.z, 2.2);
+  keep.add(S.x, land.deck(S.x, S.z) + 1.3, S.z, 2.2);
   // --- middle trees and poles where there is room, thicker at the edge
   const room = t => { for (let y = 0; y < t.H; y += 1.5) { const a = t.axis(y); if (keep.d(a[0], t.y0 + y, a[1]) < t.rad(y) + 0.3) return false; } return true; };
-  const place = (count, tries, make, gapTall, gapSelf, all) => { let k = 0; for (let i = 0; i < tries && k < count; i++) { const e = i % 3 === 0 ? r.in(PLAY - 8, HALF + 14) : 0, a = r() * TAU, x = e ? Math.cos(a) * e : r.in(-HALF + 2, HALF - 2), z = e ? Math.sin(a) * e : r.in(-HALF + 2, HALF - 2); if (Math.abs(x) > HALF - 1.5 || Math.abs(z) > HALF - 1.5) continue; if (all && trees.some(t => t.kind === 'giant' && Math.hypot(t.x - x, t.z - z) < t.crown * 0.85)) continue;
-    if (nz.n2(x / 19 + 40, z / 19) < r.in(-0.75, 0.25) && !e) continue; const [d, w] = wet(x, z); if (d < w + 0.7) continue; if (Math.hypot(x - S.x, z - S.z) < 5 || figs.some(F => Math.hypot(F.x - x, F.z - z) < F.R + 3)) continue;
+  const place = (count, tries, make, gapTall, gapSelf, all) => { let k = 0, rim = 0; const most = few < 1 ? [count * few * 0.6, count * 0.35] : null; for (let i = 0; i < tries && k < count; i++) { if (most && (i % 3 ? k - rim >= most[0] : rim >= most[1])) continue;          // (fewer inside; the edge stays closed)
+    const e = i % 3 === 0 ? r.in(PLAY - 8, HALF + 14) : 0, a = r() * TAU, x = e ? Math.cos(a) * e : r.in(-HALF + 2, HALF - 2), z = e ? Math.sin(a) * e : r.in(-HALF + 2, HALF - 2); if (Math.abs(x) > HALF - 1.5 || Math.abs(z) > HALF - 1.5) continue; if (all && trees.some(t => t.kind === 'giant' && Math.hypot(t.x - x, t.z - z) < t.crown * 0.85)) continue;
+    if (nz.n2(x / 19 + 40, z / 19) < r.in(-0.75, 0.25) && !e) continue; const [d, w] = wet(x, z); if (d < w + 0.7 || land.cliff(x, z)) continue; if (Math.hypot(x - S.x, z - S.z) < 5 || figs.some(F => Math.hypot(F.x - x, F.z - z) < F.R + 3)) continue;
     let ok = true; for (const t of trees) { const D = (t.x - x) ** 2 + (t.z - z) ** 2, g = t.kind === 'giant' ? t.R * 1.5 + gapTall : t.kind === 'mid' ? gapSelf : gapSelf * 0.5; if (D < g * g) { ok = false; break; } } if (!ok) continue;
-    const t = make(x, z); t.y0 = land.height(x, z); if (!room(t)) continue; trees.push(t); k++; } return k; };
+    const t = make(x, z); t.y0 = land.height(x, z); if (!room(t)) continue; trees.push(t); k++; if (e) rim++; } return k; };
   const mids = trees.filter(t => t.kind === 'mid').length;
   const gaps = place(60, 6000, (x, z) => { const R = r.in(0.2, 0.36); return new Tree(r, nz, 'mid', x, z, R, 13 + R * 32 + r.in(-1.5, 2.5), { crown: r.in(2.6, 3.6) + R * 6.5 }); }, 1.7, 5.5, true);
   place(250 - mids - gaps, 9000, (x, z) => { const R = Math.pow(r(), 1.4) * 0.22 + 0.08; return new Tree(r, nz, 'mid', x, z, R, 8 + R * 34 + r.in(-1.5, 2.5), { crown: r.in(1.9, 2.8) + R * 5.5 }); }, 1.7, 3.1);
