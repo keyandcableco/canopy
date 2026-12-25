@@ -64,5 +64,5 @@ void main() {
   vec3 c = clamp((uCam.xyz - uCam0.xyz) / max(uUV.w, .004), -45., 45.); float l = distance(p, uCam.xyz), o = skyOpen(fold(p)); vec3 q = p; if ((gl_VertexID & 1) == 1) p -= (v - c) * .0125;
   gl_Position = uVP * vec4(p, 1.); float px = .0030 * uRes.y * .5 / (uMisc.y * l), a = smoothstep(.08, .45, o + r * .16) * min(1., px) * smoothstep(B * .5, B * .3, l) * smoothstep(.3, .9, l); vC = vec4(uSkyE.rgb * (.55 + 1.1 * o) * uRain.x, a); if (a < .01) gl_Position = vec4(2., 2., 2., 1.);
 }`;
-export const rainFS = /* glsl */`in vec4 vC; out vec4 o; void main() { o = vec4(vC.rgb * vC.a, 0.); }`;
+export const rainFS = /* glsl */`uniform sampler2D tDepth; in vec4 vC; out vec4 o; void main() { if (gl_FragCoord.z > texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r) discard; o = vec4(vC.rgb * vC.a, 0.); }`;
 export const moteFS = /* glsl */`in vec4 vC; out vec4 o; void main() { vec2 q = gl_PointCoord * 2. - 1.; float a = max(0., 1. - dot(q, q)); o = vec4(vC.rgb * a * a * vC.a, 0.); }`;

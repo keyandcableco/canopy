@@ -22,6 +22,7 @@ import { Noises } from './fight/noises.js';
 import { Display } from './fight/display.js';
 import { Journey, TUNE, STAGE, LAST } from './journey/journey.js';
 import { Posts } from './journey/posts.js';
+import { shine, hour, breathe, Lightning } from './render/lights.js';
 const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id), clamp = (v, a, b) => v < a ? a : v > b ? b : v, painted = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
 // ---------------------------------------------------------------- settings
@@ -78,7 +79,7 @@ async function begin() {
   Input.poll(); Input.moved(''); draw(0.016); await painted(); menu.show('title'); last = performance.now(); requestAnimationFrame(frame); if (Q.has('auto')) await start('keys', 'keys', ['fight', 'cruise', 'journey'].includes(Q.get('auto')) ? Q.get('auto') : 'free'); window.READY = true;
 }
 // one picture of the craft from behind, while a page covers it
-function glance() { craft.root.visible = true; eye.chase(0.016, flight.pose, flight.quad, flight.J.solids, aspect()); lens(0, 0); look(); craft.update(0, flight.pose, flight.quad.mw, O); if (R && posts) { stage.sparks?.clear(); stage.flashes?.clear(); posts.update(0.016, R, trip, eye.p, O); } stage.render(0.016, 0); craft.root.visible = false; }
+function glance() { craft.root.visible = true; eye.chase(0.016, flight.pose, flight.quad, flight.J.solids, aspect()); lens(0, 0); look(); sky(0); craft.update(0, flight.pose, flight.quad.mw, O); if (R && posts) { stage.sparks?.clear(); stage.flashes?.clear(); posts.update(0.016, R, trip, eye.p, O); } stage.render(0.016, 0); craft.root.visible = false; }
 // to the river, from its piece k on (s: on the journey, from where that says), or back to the round jungle (null), behind the loading page. What was there before gives its memory back
 async function travel(k, s = null) {
   duelOff(); sound.frame(0, null, eye.p, eye.yaw, false, 0, 1); noises.frame(0, null, null, eye.p, eye.yaw, false, 1); state = 'load'; hud.visible = false; craft.root.visible = false; menu.show('load'); menu.progress(0, k === null ? 'Back to the jungle' : 'Up the river'); await painted(); const part = (a, b, what) => x => menu.progress(a + (b - a) * clamp(x, 0, 1), what); if (R) { R.end(); R = null; trip = null; homeT = 0; }
@@ -189,8 +190,11 @@ function lens(fpv, dt) {
   L.fpv = fpv; L.blur = fpv > 0.9 ? 0.6 : 0.5; L.noise = fpv > 0.9 ? 0.55 : 0.25; L.static = state === 'pause' ? 0 : clamp(s, 0, 1); L.snow = trip && state === 'play' ? trip.snow : 0; stage.lens(L);
 }
 function look() { const c = stage.camera; O = R ? stage.follow(eye.p[0], eye.p[2]) : HERE; c.position.set(eye.p[0] - O[0], eye.p[1], eye.p[2] - O[1]); c.quaternion.set(eye.q[0], eye.q[1], eye.q[2], eye.q[3]); if (Math.abs(c.fov - eye.fov) > 0.01) { c.fov = eye.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(); }
+// the light: up the river it goes with the distance, a day from the first camp to the last (js/render/lights.js)
+const bolt = new Lightning(), rumble = (wait, near) => sound?.thunder(wait, near);
+function sky(dt) { const l = stage.look; if (!l) return; if (R) breathe(shine(l, ...hour(-eye.p[2])), R.seed, -eye.p[2]); else shine(l, 'morning'); bolt.step(dt, l, rumble); if (sound) { sound.rain = l.rain; sound.night = l.night; } }
 function draw(dt) {
-  view(dt); look(); const on = state === 'play' || state === 'pause' || state === 'result', chase = on && S.view === 'chase'; craft.root.visible = on; craft.seen = chase; if (on) craft.update(dt, flight.pose, flight.quad.mw, O); fx.update(dt, fight, on && !R ? flight : null, eye.p); if (R) { posts.update(dt, R, trip, eye.p, O); if (posts.tick && state === 'play') { const p = posts.tick.p; if (Math.hypot(p[0] - eye.p[0], p[1] - eye.p[1], p[2] - eye.p[2]) < 70) sound.beacon(p); } } stage.render(dt, t);
+  view(dt); look(); sky(dt); const on = state === 'play' || state === 'pause' || state === 'result', chase = on && S.view === 'chase'; craft.root.visible = on; craft.seen = chase; if (on) craft.update(dt, flight.pose, flight.quad.mw, O); fx.update(dt, fight, on && !R ? flight : null, eye.p); if (R) { posts.update(dt, R, trip, eye.p, O); if (posts.tick && state === 'play') { const p = posts.tick.p; if (Math.hypot(p[0] - eye.p[0], p[1] - eye.p[1], p[2] - eye.p[2]) < 70) sound.beacon(p); } } stage.render(dt, t);
   if (on && state !== 'result') { hud.update(dt, flight, gate, S.view === 'fpv', fight); display.update(dt, fight, flight, S.view === 'fpv', trip, O); } noises.frame(dt, fight, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', state === 'pause' ? 0 : 1); sound.frame(dt, on ? flight : null, eye.p, eye.yaw, S.view === 'fpv', Math.max(L.static, L.snow * 0.55), state === 'pause' ? 0 : 1);
 }
 

@@ -1,9 +1,9 @@
-// Canopy — js/grow/places.js: which kind of place lies where along the river. Between two masts (720 m) there are two of them, 180 to 300 m long, and quiet water before, between and after: that is what
+// Canopy — js/grow/places.js: which kind of place lies where along the river. Between two masts (720 m) there are two of them, 210 to 320 m long, and quiet water before, between and after: that is what
 // the river was before there were places. Nothing here knows how a place is made: it only gives numbers, which country.js and piece.js read from mood(z).
 // As everywhere in the river, all of it follows from the seed and the place alone: stretch(seed, s) may be asked in any order.
 import { rng, smooth, lerp } from './num.js';
 
-const LEG = 720, MAST = 30, REST = [62, 92], BETWEEN = [45, 85];          // metres: from mast to mast (LEG pieces of country.js), where in its piece a mast stands, the quiet water to each side of it and between two places
+const LEG = 720, MAST = 30, REST = [48, 74], BETWEEN = [30, 58];          // metres: from mast to mast (LEG pieces of country.js), where in its piece a mast stands, the quiet water to each side of it and between two places
 
 // What a place changes. The usual numbers of the land (MOOD in country.js) it sets itself, and some of its own, which are 0 (tall: 1) everywhere else:
 //   flood  the land is let down below the water     gorge  metres of rock wall to both sides     clear  an open middle without trees     figs, fallen, hall, thick  what they say
@@ -13,7 +13,7 @@ export const PLACES = {
   gorge: { ease: 48, gorge: 17, wall: 12, wallAt: 60, relief: 0.7, giants: 0.95, big: 1, mids: 1, poles: 0.9, under: 1.25, vines: 1.7, stream: 1.15, open: -1, tall: 0.55 },
   hall: { ease: 50, hall: 1, wall: 8, wallAt: 62, relief: 0.45, giants: 1, big: 2.05, mids: 0.07, poles: 0.08, under: 0.5, vines: 0.5, stream: 0.9, open: -1, tall: 0.5 },
   thicket: { ease: 40, thick: 1, wall: 10, relief: 0.9, giants: 0.7, big: 0.85, mids: 1.3, poles: 1.2, under: 1.3, vines: 2.1, stream: 0.7, open: -1, tall: 0.6 },
-  clearing: { ease: 45, clear: 1, wall: 9, wallAt: 60, relief: 0.4, giants: 1, big: 1.05, mids: 1, poles: 1, under: 1.6, vines: 1, stream: 1.5, open: -1, tall: 0.1 },
+  clearing: { ease: 45, clear: 1, wall: 7, wallAt: 60, relief: 0.35, giants: 0.8, big: 1.05, mids: 0.6, poles: 0.6, under: 1.7, vines: 1, stream: 1.5, open: -1, tall: 0.1 },
   fallen: { ease: 45, fallen: 1, wall: 8, wallAt: 58, relief: 0.5, giants: 0.75, big: 1.15, mids: 0.7, poles: 0.6, under: 1.2, vines: 0.9, stream: 1, open: 0.2, tall: 0 },
   figs: { ease: 45, figs: 1, wall: 8, wallAt: 60, relief: 0.4, giants: 1.1, big: 0.8, mids: 0.25, poles: 0.3, under: 0.9, vines: 1.6, stream: 0.8, open: -1, tall: 0 }
 };

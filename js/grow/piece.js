@@ -54,7 +54,7 @@ export class Grower {
       density: SHARE * M.under * FLOOR.under, each: M.under, sun, trees: C.round('trees', k), feet: C.trees(k), logs: A.logs, steep: M.gorge > 1, room: (x, z) => !C.camping(x, z, -3.5), edge: (x, z) => Math.max(0, Math.min(1, (C.side(x, z) - REACH + 8) / 8)),
       spot: i => { if (i % 5 === 0) { const z = r.in(z0, z1); return [C.mid(z) + r.sign() * r.in(REACH - 6, REACH + RIM - 2), z]; } return i % 5 < 3 ? G.beside(r.pick(line)) : strip(REACH + 5); },
       mix: (x, z, c) => mix[(Math.max(0, Math.min(g.m - 1, Math.round((z - z0) / STEP))) * g.n + Math.max(0, Math.min(g.n - 1, Math.round((x - g.x0) / STEP)))) * 4 + c] / 255,
-      stream: z => C.at(z), banks: [z0 + 0.5, z1], bed: [z0 + 0.6, z1], stones: FLOOR.stones, stoneAt: () => strip(75), stoneRoom: (x, z) => !C.camping(x, z, -2.5) && !C.cliff(x, z), wood: FLOOR.wood, tries: 80, woodAt: () => { let p = strip(REACH + 4); for (let i = 0; i < 9 && C.cliff(...p); i++) p = strip(REACH + 4); return p; }, sticks: FLOOR.sticks }));
+      stream: z => C.at(z), banks: [z0 + 0.5, z1], bed: [z0 + 0.6, z1], stones: FLOOR.stones * (1 + M.gorge / 12), stoneAt: () => strip(75), stoneRoom: (x, z) => !C.camping(x, z, -2.5) && !C.cliff(x, z), wood: FLOOR.wood * (1 + 3 * M.fallen), woodSize: 1 + 1.1 * M.fallen, tries: 80 + 200 * M.fallen, woodAt: () => { let p = strip(REACH + 4); for (let i = 0; i < 9 && C.cliff(...p); i++) p = strip(REACH + 4); return p; }, sticks: FLOOR.sticks }));
     let lit = 0, n = 0; for (let z = z0 + 1; z < z1; z += 1.5) for (let x = C.mid(z) - 48, e = x + 96; x < e; x += 1.5) { lit += sun.sun(x, C.height(x, z), z); n++; }
     return { garden: G, sunlit: lit / n }; }); }
 

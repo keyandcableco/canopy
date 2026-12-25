@@ -9,7 +9,7 @@
 <script type="module">
 import { Stage } from './js/render/stage.js';
 import { SEED, SUN } from './js/const.js';
-import { shine, hour } from './js/render/lights.js';
+import { shine, hour, breathe } from './js/render/lights.js';
 const Q = new URLSearchParams(location.search), say = document.getElementById('say'), T0 = performance.now(), times = window.TIMES = {}, lap = k => { times[k] = +((performance.now() - T0) / 1000).toFixed(2); };
 const S = window.STAGE = new Stage(document.getElementById('c'), { quality: Q.get('q') || 'high' }), fake = Q.has('stand-in'); lap('stage');
 S.auto = false; let J, SI = fake ? await import('./js/render/stand-in.js') : null;
@@ -24,7 +24,7 @@ if (R) { const { Posts } = await import('./js/journey/posts.js'), P = window.POS
 // the river: wait until all pieces round the camera have grown, and all of them and their light are on the card
 let from = 0; const stand = async () => { if (!R) return; const p = true_(), k = Math.floor(-p[2] / 60); from = -p[2]; for (;;) { R.follow(p, null); let n = 0; for (let j = k - 4; j <= k + 4; j++) if (R.wanted(j)) n += R.pieces.has(j) || R.bad.has(j) ? 0 : 99; if (!n && R.pieces.size <= 8) break; await new Promise(r => setTimeout(r, 8)); } await S.catchUp(); };
 // a still: camera there, then enough frames for the smoothing, the mist and the exposure to settle
-window.LIGHT = n => { window.DAYLIGHT = n; }; LIGHT(Q.get('light') || 'morning'); const lit = () => { const n = window.DAYLIGHT; shine(S.look, ...(n === 'day' ? hour(-true_()[2]) : [].concat(n))); };
+window.LIGHT = n => { window.DAYLIGHT = n; }; LIGHT(Q.get('light') || 'morning'); const lit = () => { const n = window.DAYLIGHT; shine(S.look, ...(n === 'day' ? hour(-true_()[2]) : [].concat(n))); if (R) breathe(S.look, R.seed, -true_()[2]); };
 const settle = async (n = 40) => { lit(); S.snap(); S.render(0, CLOCK); S.render(0, CLOCK); S.snap(); for (let i = 0; i < n; i++) { S.render(0, CLOCK); if (i % 8 === 7) await raf(); } };
 window.CAM = async (x, y, z, yaw = 0, pitch = 0) => { moving = false; put(x, y, z); C.rotation.set(pitch * rad, yaw * rad, 0); await stand(); await settle(); };
 const look = async (p, d) => CAM(p[0], p[1], p[2], Math.atan2(-d[0], -d[2]) / rad, Math.atan2(d[1], Math.hypot(d[0], d[2])) / rad);

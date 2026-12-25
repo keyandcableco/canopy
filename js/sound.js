@@ -32,6 +32,8 @@ const MADE = {
   air(sr, secs = 14) { const b = band(pink(secs * sr), sr, 520, 0.45); for (let i = 0; i < b.length; i++) { const t = i / sr / secs; b[i] *= 0.65 + 0.2 * Math.sin(TAU * t * 2) + 0.15 * Math.sin(TAU * t * 5 + 1); } return loop(level(b, 0.1), sr); },
   // the stream: a soft rush and hundreds of small bubbles, each a note that rises as it dies
   stream(sr, secs = 12) { const n = secs * sr, a = level(band(pink(n), sr, 700, 0.5), 0.05), c = level(band(white(n), sr, 2600, 0.6), 0.016), b = new Float32Array(n); for (let i = 0; i < n; i++) b[i] = a[i] + c[i]; for (let i = 0; i < secs * 46; i++) { const f = 380 * 5 ** R(), l = 0.018 + 14 / f; note(b, sr, R() * (secs - 0.2), l, f, f * rr(1.05, 1.35), 0.1 * R() ** 2, { a: 0.002, d: l * 0.85 }); } return loop(level(b, 0.1), sr); },
+  // rain on a roof of leaves: a wide hush, with drops in it that one can tell apart
+  rain(sr, secs = 8) { const n = secs * sr, a = level(band(white(n), sr, 3300, 0.3), 0.07), c = level(band(pink(n), sr, 850, 0.5), 0.045), b = new Float32Array(n); for (let i = 0; i < n; i++) b[i] = a[i] + c[i]; for (let i = 0; i < secs * 60; i++) { const f = 700 * 5 ** R(); note(b, sr, R() * (secs - 0.1), 0.012 + 6 / f, f, f * 0.8, 0.12 * R() ** 3, { a: 0.001, d: 0.012 }); } return loop(level(b, 0.1), sr); },
   // leaves brushing past: short grains of hiss, close together
   leaves(sr, secs = 4) { const n = secs * sr, w = band(white(n), sr, 4200, 0.6), v = band(white(n), sr, 1500, 0.8), e = new Float32Array(n); for (let i = 0; i < secs * 70; i++) { const at = Math.floor(R() * n), l = Math.floor(sr * rr(0.004, 0.03)), a = R() ** 2; for (let j = 0; j < l; j++) { const k = (at + j) % n; e[k] += a * Math.exp(-5 * j / l); } } for (let i = 0; i < n; i++) w[i] = (w[i] * 1.6 + v[i] * 0.7) * (0.12 + e[i]); return level(w, 0.12); },
   // a video signal gone: hiss with crackles in it
@@ -68,7 +70,7 @@ export class Sound {
     // what a fight does to all this (js/fight/noises.js sets it before each frame; as it stands here it changes nothing). pace: time runs slower, so all sinks in pitch. duck: jungle and wind step back,
     // 0..1, or come forward (below 0). hold: the motors step back, 0..1. give: everything but `top` gives way, 0..1 (after the limiter, which would fill the gap again). worn: what each propeller has lost, 0..1
     this.pace = 1; this.duck = this.hold = this.give = 0; this.worn = [0, 0, 0, 0]; this.wornAs = [0, 0, 0, 0];
-    this.vol = 0.7; this.ready = false; this.deep = this.loud = 1; this.wet = { x: 0, z: 0, d: 1e9, n: 0 }; this.nextCall = 2; this.nextDrip = 1; this.t = 0; this.quiet = 1; this.lastTick = 0;
+    this.vol = 0.7; this.ready = false; this.deep = this.loud = 1; this.wet = { x: 0, z: 0, d: 1e9, n: 0 }; this.nextCall = 2; this.nextDrip = 1; this.rain = this.night = 0; this.t = 0; this.quiet = 1; this.lastTick = 0;
   }
   buf(b) { const a = this.c.createBuffer(1, b.length, this.c.sampleRate); a.copyToChannel(b, 0); return a; }
   run(b, to, rate = 1) { const s = this.c.createBufferSource(); s.buffer = b; s.loop = true; s.playbackRate.value = rate; s.connect(to); s.start(0, R() * b.duration); return s; }
@@ -91,10 +93,10 @@ export class Sound {
     // ---- the jungle ----
     const ir = c.createBuffer(2, Math.floor(1.7 * sr), sr); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); let y = 0, e = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, a = 0.5 * Math.exp(-t * 7); y += ((R() * 2 - 1) - y) * (0.1 + a); d[i] = y * Math.exp(-t * 3.6) * (t < 0.02 ? t / 0.02 : 1); e += d[i] * d[i]; } e = 0.9 / Math.sqrt(e); for (let i = 0; i < d.length; i++) d[i] *= e; }
     const echo = c.createConvolver(); echo.normalize = false; echo.buffer = ir; echo.connect(this.world); this.echo = echo; this.birds = G(0.3, this.world); await rest();
-    const place = (b, vol, far, bearing, up, rate) => { const p = this.spot(G(1, this.world), 9), g = G(vol, p); this.run(b, g, rate); return { p, far, bearing, up }; }, A = this.buf(MADE.cicada(sr)); await rest(); const B = this.buf(MADE.cicada(sr, 7100, 58, 17)); await rest(); const C = this.buf(MADE.crickets(sr)); await rest();
+    const place = (b, vol, far, bearing, up, rate) => { const p = this.spot(G(1, this.world), 9), g = G(vol, p); this.run(b, g, rate); return { p, far, bearing, up, g: g.gain, vol }; }, A = this.buf(MADE.cicada(sr)); await rest(); const B = this.buf(MADE.cicada(sr, 7100, 58, 17)); await rest(); const C = this.buf(MADE.crickets(sr)); await rest();
     this.round = [place(A, 0.30, 16, 0.6, 9, 1), place(A, 0.24, 22, 3.4, 12, 0.93), place(B, 0.16, 19, 2.1, 14, 1), place(B, 0.13, 24, 5.0, 10, 0.95), place(C, 0.42, 10, 4.2, -1, 1), place(C, 0.34, 13, 1.5, -1, 0.91)];
     const air = G(0.3, this.world), one = this.buf(MADE.air(sr)); for (const [p, r] of [[-0.7, 1], [0.7, 0.94]]) { const s = c.createStereoPanner(); s.pan.value = p; s.connect(air); this.run(one, s, r); } await rest();
-    this.water = this.spot(this.world, 3.2); this.waterG = G(0, this.water); const st = this.buf(MADE.stream(sr)); this.run(st, this.waterG); this.enter(jungle); await rest();
+    this.run(this.buf(MADE.rain(sr)), this.rainG = G(0, this.world)); await rest(); this.water = this.spot(this.world, 3.2); this.waterG = G(0, this.water); const st = this.buf(MADE.stream(sr)); this.run(st, this.waterG); this.enter(jungle); await rest();
     this.calls = Object.entries(CALLS).map(([id, [secs, often, up, draw]]) => { const v = []; for (let i = 0; i < 2; i++) { const b = new Float32Array(Math.floor(secs * sr)); draw(b, sr); v.push(this.buf(b)); } return { id, often, up, v }; }); this.often = this.calls.reduce((a, b) => a + b.often, 0); this.ready = true;
   }
   // something at a place in the jungle. ref: metres at which it is as loud as it is
@@ -131,13 +133,15 @@ export class Sound {
     // the jungle, softer under the motors of a craft you sit on
     const bed = !f ? 0.8 : !still ? 0.4 : 0.5; go(this.world.gain, bed * (1 - (duck > 0 ? 0.5 : 0.9) * duck), duck ? 0.08 : 0.3); const l = this.c.listener, s = Math.sin(yaw), c = Math.cos(yaw);
     if (l.positionX) { l.positionX.value = p[0]; l.positionY.value = p[1]; l.positionZ.value = p[2]; l.forwardX.value = -s; l.forwardY.value = 0; l.forwardZ.value = -c; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; } else { l.setPosition(p[0], p[1], p[2]); l.setOrientation(-s, 0, -c, 0, 1, 0); }
+    // the weather and the night (js/game.js sets them): cicadas by day, crickets and frogs by night, and hardly anyone in the rain
+    const { rain, night } = this; go(this.rainG.gain, 1.5 * rain, 0.6); for (const e of this.round) go(e.g, e.vol * (e.up < 0 ? 1 + 0.9 * night : 1 - 0.9 * night) * (1 - 0.8 * rain), 0.6);
     for (const e of this.round) this.at(e.p, p[0] + Math.sin(e.bearing) * e.far, p[1] + e.up, p[2] + Math.cos(e.bearing) * e.far);
     let wx, wz; if (this.J.mid) { this._look(p); wx = this.wet.x; wz = this.wet.z; } else { const N = this.wN, i = clamp(Math.floor(p[0] / this.wS + N / 2), 0, N - 1), j = clamp(Math.floor(p[2] / this.wS + N / 2), 0, N - 1); wx = this.wmap[(j * N + i) * 2]; wz = this.wmap[(j * N + i) * 2 + 1]; } const wd = this.J.mid ? this.wet.d : Math.hypot(wx - p[0], wz - p[2]); if (wd < 200) { const k = Math.min(1, wd / 2.5); this.at(this.water, p[0] + (wx - p[0]) * k, this.J.waterY, p[2] + (wz - p[2]) * k); } go(this.waterG.gain, wd < 200 ? 0.85 : 0, 0.3); this.nearWater = wd < 22;
-    if ((this.nextCall -= dt) < 0) { this.nextCall = rr(1.6, 6.5) * (f ? 1.5 : 1); this._call(p); } if ((this.nextDrip -= dt) < 0) { this.nextDrip = rr(0.25, 2.2); if (!f || q.agl > 0) this._drip(p); }
+    if ((this.nextCall -= dt) < 0) { this.nextCall = rr(1.6, 6.5) * (f ? 1.5 : 1) * (1 + 2 * rain + 0.4 * night); this._call(p); } if ((this.nextDrip -= dt) < 0) { this.nextDrip = rr(0.25, 2.2) * (1 - 0.85 * rain); if (!f || q.agl > 0) this._drip(p); }
   }
   // a bird or a frog, somewhere round p
   _call(p) {
-    let k = R() * this.often, c = this.calls[0]; for (const x of this.calls) { k -= x.often; if (k <= 0) { c = x; break; } } if (c.up === 0 && !this.nearWater) return; const a = R() * TAU, d = c.up === 0 ? rr(5, 14) : rr(14, 48), s = this.c.createBufferSource(), g = this.G(rr(0.35, 0.8)), far = this.F('lowpass', 9000 - d * 120, 0.3), v = this.spot(this.birds, 7), wet = this.G(0.03 + d * 0.0022, this.echo);
+    let k = R() * this.often, c = this.calls[0]; for (const x of this.calls) { k -= x.often; if (k <= 0) { c = x; break; } } if (c.up === 0 ? !this.nearWater && this.night < 0.5 : R() < this.night * 0.85) return; const a = R() * TAU, d = c.up === 0 ? rr(5, 14) : rr(14, 48), s = this.c.createBufferSource(), g = this.G(rr(0.35, 0.8)), far = this.F('lowpass', 9000 - d * 120, 0.3), v = this.spot(this.birds, 7), wet = this.G(0.03 + d * 0.0022, this.echo);
     s.buffer = c.v[Math.floor(R() * c.v.length)]; s.playbackRate.value = rr(0.93, 1.07); s.connect(far).connect(g).connect(v); g.connect(wet); this.at(v, p[0] + Math.sin(a) * d, p[1] + c.up, p[2] + Math.cos(a) * d); s.start(); s.onended = () => { v.disconnect(); wet.disconnect(); };
   }
   // a drop from a leaf onto another
@@ -156,6 +160,8 @@ export class Sound {
   // through a window: a small wooden tick and a soft note, one step higher for every window in the streak
   window(streak, level) { if (!this.ready) return; const n = Math.min(streak - 1, 12), f = 392 * 2 ** ((PENTA[n % 5] + 12 * Math.floor(n / 5)) / 12); this._noise(2900, 0.012, 0.22, { q: 3 }); this._tone(f, 0.34, 0.055, { a: 0.006 }); this._tone(f * 2, 0.2, 0.018, { a: 0.004 }); if (level > 1) this._tone(f * 1.5, 0.4, 0.028, { a: 0.008, at: 0.07 }); if (level > 2) this._tone(f * 2.25, 0.5, 0.022, { a: 0.008, at: 0.14 }); }
   over() { if (this.ready) this._tone(196, 0.22, 0.05, { to: 147, a: 0.01, type: 'triangle' }); }                    // the streak is broken
+  // thunder: a rumble with three to five pushes in it, that comes after a while. near: 0..1
+  thunder(wait, near) { if (!this.ready) return; const c = this.c, t = c.currentTime + wait, s = c.createBufferSource(), f = this.F('lowpass', 90 + 170 * near, 0.3), g = this.G(0, this.fx), n = 3 + Math.floor(R() * 3), v = 0.55 + 0.75 * near; s.buffer = this.pink; s.loop = true; s.playbackRate.value = 0.8; s.connect(f).connect(g); g.gain.setValueAtTime(0, t); let at = t; for (let i = 0; i < n; i++) { const k = v * (i ? rr(0.35, 0.9) : 1) * (1 - i / (n + 1)); g.gain.linearRampToValueAtTime(k, at + rr(0.06, 0.25) * (1.4 - near)); at += rr(0.5, 1.1); g.gain.linearRampToValueAtTime(k * 0.35, at); } g.gain.linearRampToValueAtTime(0, at + 1.6); s.start(t, R() * 4); s.stop(at + 1.8); s.onended = () => g.disconnect(); }
   splash() { if (!this.ready) return; this._noise(500, 0.4, 0.9, { to: 1500, q: 0.6, a: 0.01 }); this._tone(180, 0.16, 0.35, { to: 60 }); for (let i = 0; i < 6; i++) { const f = rr(320, 800); this._tone(f, 0.07, 0.09, { to: f * 1.8, at: 0.12 + i * 0.07, a: 0.008 }); } }
   // the journey. p: where it is. A lamp that waits ticks as it blinks; the link climbs while it is made (k: 0..1) and rings when it holds; a fresh pack snaps in; a pack that runs low calls
   beacon(p) { if (!this.ready) return; const v = this.spot(this.world, 5); this.at(v, p[0], p[1], p[2]); this._noise(3400, 0.012, 0.5, { q: 4, out: v }); this._tone(1180, 0.05, 0.11, { a: 0.003, out: v }); this._tone(1180, 0.05, 0.08, { a: 0.003, at: 0.32, out: v }).onended = () => v.disconnect(); }

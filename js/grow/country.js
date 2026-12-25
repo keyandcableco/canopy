@@ -23,7 +23,7 @@ const LOW = 2.8;                                // metres over the ground: gaps 
 // the character of the land, drifting with the way flown: [over how many metres, from, to]
 const MOOD = { wall: [420, 4, 26], wallAt: [330, 34, 60], relief: [510, 0.5, 1.5], giants: [380, 0.55, 1.2], big: [600, 0.8, 1.3], mids: [300, 0.45, 1.3], poles: [270, 0.4, 1.3], stream: [450, 0.6, 2.4], under: [260, 0.6, 1.25], vines: [340, 0.4, 1.7], open: [300, -1, 0.6] };
 // trees: one to a square of `cell` metres, in `share` of the squares, none nearer than `gap` to one like it
-const GIANT = { cell: 15, share: 0.95, gap: 13, gapFar: 18 }, MIDA = { cell: 13, share: 0.75, gap: 5.5 }, MIDB = { cell: 11, share: 0.8, gap: 3.1 }, POLE = { cell: 5.6, share: 0.85, gap: 0.65 }, MIDC = { cell: 6.4, share: 0.75, gap: 1.7 }, POLC = { cell: 2.9, share: 0.8, gap: 0.7 };
+const GIANT = { cell: 15, share: 0.95, gap: 13, gapFar: 18 }, MIDA = { cell: 13, share: 0.75, gap: 5.5 }, MIDB = { cell: 11, share: 0.8, gap: 3.1 }, POLE = { cell: 5.6, share: 0.85, gap: 0.65 }, MIDC = { cell: 6.4, share: 0.68, gap: 1.7 }, POLC = { cell: 2.9, share: 0.8, gap: 0.7 };
 // how the gaps of a place are made: for the easy way and the harder one, [low over the ground, higher up]. What is not named here is made as anywhere
 const MAKES = { flooded: [[['arch', 'lean', 'arch'], ['limb', 'vine', 'limb']], [['arch', 'lean'], ['limb', 'vine']]], gorge: [[['span', 'span', 'arch'], ['vine', 'span', 'limb']], [null, null]], hall: [[['arch', 'arch', 'lean'], ['limb', 'limb', 'vine']], [['arch'], ['limb', 'vine']]],
   thicket: [[['arch', 'lean'], ['fork', 'vine']], [['arch', 'lean'], ['fork', 'vine', 'vine']]], fallen: [[['lean'], ['limb']], [['lean', 'arch'], null]], figs: [[['fig'], ['fig']], [['fig', 'fig', 'arch'], null]] };
@@ -97,7 +97,7 @@ export class Country {
   // is this on the face of a wall? there no tree finds a hold
   cliff(x, z) { const M = this.mood(z); if (M.gorge < 1) return false; const f = (x, z) => { const [e, w] = this.stream(x, z); return this.rock(x, z, e, w, M); }, a = f(x - 0.8, z) - f(x + 0.8, z), b = f(x, z - 0.8) - f(x, z + 0.8); return a * a + b * b > 1.7; }
   // the open middle of a clearing, e metres wider or narrower
-  glade(x, z, e = 0) { const p = stretch(this.seed, -z); return !!p && p.name === 'clearing' && Math.hypot(x - this.bed0(0, -p.mid) - 3, (z + p.mid) * 0.75) < 25 + e; }
+  glade(x, z, e = 0) { const p = stretch(this.seed, -z); return !!p && p.name === 'clearing' && Math.hypot(x - this.bed0(0, z) - 3, (z + p.mid) * 0.52) < 29 + e; }
   // the ground of a piece, a point every half metre, its first corner on a multiple of 2 m. The rows on its borders are worked out by both neighbours and come out the same: earth pushed up by the giants is always added in the same order
   land(k) { return this.get('land', k, () => {
     const B = this.heaps(k), z0 = -(k + 1) * L, m = L / STEP + 1; let lo = 1e9, hi = -1e9; for (let z = z0; z <= z0 + L; z += 2) { const c = this.mid(z); lo = Math.min(lo, c); hi = Math.max(hi, c); }
@@ -136,7 +136,7 @@ export class Country {
   place(s, i) { return this.get('place', s + ':' + i, () => {
     const W = WAYS[s], r = rng(this.seed, `w${s}:${i}`), j = Math.round(((i + 0.5) * EVERY + LOOSE * (2 * r() - 1)) / S), z = -j * S, M = this.mood(z), what = M.much > 0.6 ? M.place.name : '', k = Math.floor(j / NP), p = this.point(s, j), up = p[1] - this.bed(s, k).y[j - k * NP], [sx, sw] = this.at(z), off = p[0] - sx, dry = Math.abs(off) - sw;          // dry: metres from the water's edge
     let make = up < LOW ? r.pick(dry < -0.5 && W.level === 1 ? ['span', 'arch', 'span', 'lean'] : ['arch', 'lean', 'arch', 'fig']) : r.pick(['limb', 'vine', 'fork', 'limb', 'vine']); if (make === 'fig' && dry < 3) make = 'arch'; if (make === 'fork' && dry < 1) make = 'limb';
-    if (what && MAKES[what]) { const l = MAKES[what][s][up < LOW ? 0 : 1]; if (l) make = r.pick(l); } if (what === 'clearing' && !s && Math.abs(z + M.place.mid) < 45) make = 'span'; if (what === 'fallen' && !s && this.middle(i, M.place)) make = 'hollow';
+    if (what && MAKES[what]) { const l = MAKES[what][s][up < LOW ? 0 : 1]; if (l) make = r.pick(l); } if (what === 'clearing' && !s && Math.abs(z + M.place.mid) < 58) make = 'span'; if (what === 'fallen' && !s && this.middle(i, M.place)) make = 'hollow';
     const [lo, hi] = W.size; let w = r.in(lo, hi) * r.in(1, 1.18), h = r.in(lo, hi) * (make === 'fork' ? 1.25 : r.in(1, 1.15)); if (make === 'fig') { w = W.level === 1 ? 2.7 : 1.7; h = W.level === 1 ? 3.3 : 2.5; } if (make === 'span') { w = 3; h = 2.4; } if (make === 'hollow') w = h = 2.9; if (up < LOW && make !== 'hollow') h = Math.max(lo, Math.min(h, 2 * up - 0.24));
     return { p, j, k, make, up, w, h, r, M, side: Math.abs(off) < sw + 5 ? (off < 0 ? -1 : 1) : r.sign() }; }); }          // its tree stands on the side away from the water
   // is the i-th gap of the easy way the one nearest to the middle of place p
@@ -214,7 +214,7 @@ export class Country {
     const free = (x, y, z) => T.every(t => { const s = ((t.x - x) * sx + (t.z - z) * sz) / hl; if (s < 0 || y + s * sy > t.y0 + t.H * 0.8) return true; return Math.hypot(x + s * sx - t.x, z + s * sz - t.z) > t.rad(Math.max(0, y + s * sy - t.y0)) + 0.1; }), spot = (x, y, z, R) => { let p = [x, y, z]; for (let i = 0; i < 14; i++) { const a = r() * 6.283, e = i ? 0.4 + i * 0.2 : 0, q = [x + Math.cos(a) * e, y, z + Math.sin(a) * e]; if (free(...q)) { p = q; break; } } out.push([...p, R]); };
     for (const W of this.wins(k)) if (W.fig ? W.end > 0 : W.level === 1 || r() < 0.5) spot(...local(W, r.bell() * 0.8, 0, r.in(1.5, 5)), r.in(0.8, 1.9)); for (let s = 0; s < WAYS.length; s++) { const P = this.way(s, k); for (let i = 9; i < P.length; i += 20) spot(P[i][0] + r.bell() * 2, P[i][1], P[i][2] + r.bell() * 2, r.in(0.9, 2.4)); }
     const c = this.post(k); if (c && c.camp) out.push([...c.pad.p, 5]);
-    for (const W of this.wins(k)) if (W.path) for (const d of [-5, -2, 2, 5]) out.push([...local(W, 0, 0, d), 2]); const p = stretch(this.seed, (k + 0.5) * L); if (p && p.name === 'clearing' && pieceOf(-p.mid) === k) { const x = this.bed0(0, -p.mid) + 3; out.push([x, this.height(x, -p.mid), -p.mid, 26]); }
+    for (const W of this.wins(k)) if (W.path) for (const d of [-5, -2, 2, 5]) out.push([...local(W, 0, 0, d), 2]); for (const e of [-34, 0, 34]) { const p = stretch(this.seed, (k + 0.5) * L), z = p && e - p.mid; if (p && p.name === 'clearing' && pieceOf(z) === k) { const x = this.bed0(0, z) + 3; out.push([x, this.height(x, z), z, e ? 24 : 30]); } }
     const open = this.mood((z0 + z1) / 2).open; if (open > 0) { const z = r.in(z0, z1), x = this.mid(z) + r.in(-20, 20); out.push([x, this.height(x, z), z, 5 + 16 * open]); }          // a tree fell here not long ago: a clearing
     return out; }); }
   // everything of a piece that others may ask about

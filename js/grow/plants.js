@@ -66,7 +66,7 @@ export class Garden {
 
   // everything that lies and stands on the ground. What differs between the round jungle and a piece of the river:
   //   density: undergrowth for the area, each: what is counted by the place (at a tree's foot, along the stream), sun: a SunMap, spot(i): where to look for a place, steep: there are walls, on which little grows, room(x, z): may plants be there at all, edge(x, z): 0..1 out where the scenery begins,
-  //   mix(x, z, k): what lies on the ground, trees, logs, stream(z): [x of its middle, half width], banks, bed: from which z to which, stones, stoneAt(), stoneRoom(x, z), wood, tries, woodAt(), sticks: how many, and where
+  //   mix(x, z, k): what lies on the ground, trees, logs, stream(z): [x of its middle, half width], banks, bed: from which z to which, stones, stoneAt(), stoneRoom(x, z), wood, woodSize (how big), tries, woodAt(), sticks: how many, and where
   floor(o) {
     const { r, land, plan } = this, { density, each, room, spot, edge, mix, trees, sun } = o, h = land.height, n2 = land.nz.n2, g = this.g;
     const light = (x, z) => { let s = 0; for (const [a, b] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) s += sun.sun(x + a, h(x + a, z + b), z + b); return s / 5; };
@@ -106,7 +106,7 @@ export class Garden {
   // scanned dead trunks lying about
   wood(o) {
     const { r, land } = this, G = this.g.log || [], h = land.height; if (!G.length) return;
-    for (let i = 0, n = 0; i < o.tries && n < o.wood; i++) { const [x, z] = o.woodAt(), m = r.pick(G), s = r.in(0.8, 1.5), yaw = r() * TAU, along = m.wx > m.wz, L = Math.max(m.wx, m.wz) * s * 0.46, c = Math.cos(yaw), k = Math.sin(yaw), dx = along ? c : k, dz = along ? -k : c, y0 = h(x - dx * L, z - dz * L), y1 = h(x + dx * L, z + dz * L), y = Math.max(h(x, z), (y0 + y1) / 2), R = Math.min(m.wx, m.wz, m.h) * s * 0.42; if (y < 0.1 || [-1.1, -0.7, -0.35, 0, 0.35, 0.7, 1.1].some(t => this.plan.keep.d(x + dx * L * t, lerp(y0, y1, t / 2 + 0.5) + R, z + dz * L * t) < R + 0.3) || o.trees.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 1.7)) continue;
+    for (let i = 0, n = 0; i < o.tries && n < o.wood; i++) { const [x, z] = o.woodAt(), m = r.pick(G), s = r.in(0.8, 1.5) * (o.woodSize || 1), yaw = r() * TAU, along = m.wx > m.wz, L = Math.max(m.wx, m.wz) * s * 0.46, c = Math.cos(yaw), k = Math.sin(yaw), dx = along ? c : k, dz = along ? -k : c, y0 = h(x - dx * L, z - dz * L), y1 = h(x + dx * L, z + dz * L), y = Math.max(h(x, z), (y0 + y1) / 2), R = Math.min(m.wx, m.wz, m.h) * s * 0.42; if (y < 0.1 || [-1.1, -0.7, -0.35, 0, 0.35, 0.7, 1.1].some(t => this.plan.keep.d(x + dx * L * t, lerp(y0, y1, t / 2 + 0.5) + R, z + dz * L * t) < R + 0.3) || o.trees.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 1.7)) continue;
       const up = unit(-dx * (y1 - y0) / (2 * L), 1, -dz * (y1 - y0) / (2 * L)); this.add(m, x, y - 0.03, z, standing(up, yaw, Q), s, r.in(-0.6, 0.5), 1); if (this.inside(x, z)) this.solids.capsule(x - dx * L, y0 + R * 0.75, z - dz * L, x + dx * L, y1 + R * 0.75, z + dz * L, R, { mat: 'hard', what: 'dead wood' }); n++;
       const F = this.g.fern || []; for (let j = 0; j < 6 && F.length; j++) { const t = r.in(-1, 1), sd = r.sign() * (R + r.in(0.25, 0.6)), f = r.pick(F), px = x + dx * L * t - dz * sd, pz = z + dz * L * t + dx * sd; this.add(f, px, h(px, pz), pz, standing(unit(r.bell() * 0.2, 1, r.bell() * 0.2), r() * TAU, Q), Math.min(2, r.in(0.5, 1.1) / f.w), r.in(0, 0.8), 0.8); } }
   }
