@@ -168,10 +168,11 @@ node tools/test-run.mjs
 ## Where things come from
 
 - Plants, rocks, bark, ground and sky: scans from [Poly Haven](https://polyhaven.com), all CC0 (free for any use). `tools/fetch-scans.py` fetches them, `tools/bake.py` makes `assets/` out of them.
+- The shapes of the limbs round the gaps: 48 real boughs with their side branches, grown with [TreeGen](https://github.com/SamG-Coder/ProcThreeTree) (MIT, `vendor/TREEGEN-LICENSE`) and taken over as lines by `tools/bake-limbs.mjs`.
 - [three.js](https://threejs.org) r160, MIT, in `vendor/`.
 - Flight physics and controller handling: from Sky Sticks (`~/sky-sticks`).
 - `tools/card-window.c`: makes a Chrome window work on the NVIDIA card of this laptop. The file says why it is needed.
 
 ## License
 
-GPL-3.0. Copyright © 2026 Greg Miller / The Key & Cable Company. Source: <https://github.com/keyandcableco/canopy>. three.js (MIT, `vendor/LICENSE`) and the Poly Haven scans that `assets/` is made from (CC0) keep their own terms.
+GPL-3.0. Copyright © 2026 Greg Miller / The Key & Cable Company. Source: <https://github.com/keyandcableco/canopy>. three.js (MIT, `vendor/LICENSE`), the limb shapes from TreeGen (MIT, `vendor/TREEGEN-LICENSE`) and the Poly Haven scans that `assets/` is made from (CC0) keep their own terms.

@@ -195,8 +195,8 @@ Built 2026-12-24/25. Every 210 to 320 m of river is a place of its own, with 48 
 | sound | `rain`, `night`, `thunder()` in js/sound.js: crickets and frogs by night, hardly a bird in the rain |
 | arenas | js/grow/arenas.js: name, light and what is different; `growJungle({ arena })`, `Land.other`, `Land.rock` (rock wherever there is no stream and no easy or middle route: a net of canyons), `Land.deck` (ground or water). Row `arena` in js/game.js, on the title and after a fight too |
 
-- **`arena: 'jungle'` is the round jungle as it always was**, to the same hash. Whatever is changed for the others must leave every random draw of it alone: `node tools/test-grow.mjs` has to end on 21708fc.
-- `node tools/test-grow.mjs --arena gorge` and `node tools/test-fight.mjs --arena gorge` check the others. The rivals were tuned in the jungle; elsewhere the test lets a fight lean a little further.
+- **`arena: 'jungle'` is the round jungle as it always was**, to the same hash. Whatever is changed for the others must leave every random draw of it alone: `node tools/test-grow.mjs` has to end on e05b190f (21708fc until 2026-12-26, when the gaps were grown from real limbs).
+- `node tools/test-grow.mjs --arena gorge` and `node tools/test-fight.mjs --arena gorge` check the others. The rivals were tuned in the jungle; elsewhere the test lets a fight lean a little further. Two of its checks look at the one worst of 216 fights and so fail now and then by luck, with the old gaps too: "longest without contact" (the scripted beginner parks somewhere) and "highest over the ground" (in the gorge one of the places where a rival comes back is 24 m up; in the flooded arena and the hall one fight in 216 went 0.1 to 0.7 m over the limit since the gaps were changed, none before). Fly others before blaming a change: `--from 25`.
 - Pictures: `view.html?q=high&arena=flooded` (in its own light), `&light=storm` or `LIGHT('moon')` in a `--do` for any light anywhere, `&light=day` for what it is so far up the river.
 - A new place: numbers in `PLACES`, its air in `AIR` (lights.js), then `test-river --long` and `test-journey --long` for every seed in `RIVERS`, because the whole river after the change is another.
 
@@ -211,17 +211,33 @@ Built 2026-12-24/25. A river of its own with one way through it, gaps close toge
 | what is seen | `race()` in js/fight/display.js (hoops, the bar), `_race` in js/hud.js (distance, best, ghost), page `ran` in js/fly/menu.js; the light goes from gold to storm in `sky()` in js/game.js, `Lightning.strike()` for a gap left out |
 | the page | js/game.js: `race` (the Run or null), `CHASE` (what happens when), `chase`, `rewind`, row `storm`; saved under `runs` (by seed) and `storm` |
 
-- **Openings come out about 0.6 m wider than planned** (`SPARE`): limbs and roots are laid round the planned one with some air. `tight(m)` is what one gets, not what is planned. Under about 0.7 m planned, gaps begin to fail.
+- **Openings come out about 0.75 m wider than planned** (`SPARE`; nothing is planned under `LEAST`; `snug` in windows.js makes the storm choose formations that come out that much wider, and keeps the thin lianas `AWAY` from the planned opening): limbs and roots are laid round the planned one with some air. `tight(m)` is what one gets, not what is planned.
 - **The way's air is at least 0.6 m to every side** also before the tightest gap, or a root of the last gap ends up in it.
+- **One gap that comes out much tighter than wished stops everyone there, whatever their skill.** Until `snug` looked at both sides, 30 of the 156 gaps of storm 12 were over 0.3 m too tight (24 with the old gaps, 6 now), and two of them in a row (1.09 m, wished 1.48) ended master and good pilot alike at 2.25 km. The gap checks do not see that (they look at the middle size of every 600 m, and fail when that is 0.35 m off: too wide a band fails there); only the robots do, so a change to the gaps needs `test-run --long` to its end.
 - `node tools/test-run.mjs [--long] [--seed 5] [--far 60] [--runs 6]`: gaps, spacing, sizes, room; then robots with a wandering hand, from master to beginner: the better one flies, the further one comes. A storm may only go into `STORMS` after it passed.
 - `index.html?auto=run` starts it at once; `GAME.robot(11)` flies it.
+
+## The gaps, grown from real limbs
+Built 2026-12-26. Greg: the gaps "tend to end up looking a lot alike". They did because every one began as an ellipse and its limbs were pushed onto the rim and smoothed there. Now a gap is what crossing wood leaves open.
+
+| Part | Files |
+|---|---|
+| the shapes | js/grow/limbs.js: 48 great limbs with their side branches, as lines, out of TreeGen (https://github.com/SamG-Coder/ProcThreeTree, MIT). Made by `node tools/bake-limbs.mjs path/to/ProcThreeTree`, never by hand. The game needs neither TreeGen nor its newer three.js |
+| laying them down | js/grow/boughs.js: `limb` (a real one, whole), `settle` (moved aside where it is in the way, side branches that reach in broken off), `crooked` and `stiff` (lines with the crooks of a real limb, straight runs between corners), `aside` (keeps a line out of the opening without winding it round), `outline` and `rate` |
+| the formations | js/grow/windows.js: `best(W, n, make)` tries n in numbers only and grows the best: framed, close, uneven, and in the round jungles unlike the others (`seen`). `W.deal` says which formation it is to be, by the golden ratio, so neighbours differ; on the river that alone does it, as a piece may know nothing of the others. limb: four, fork: three, vine: four; arch: three, dealt but not chosen among |
+
+- Where the gaps are, how big they are planned and which way they face is as before; only in the storm are they planned a little smaller (`SPARE`, `LEAST` in country.js), because they come out wider. What is left open must still pass `measure()`.
+- Likeness, over seeds 7, 1, 2, 3 (mean distance of a gap's outline to that of its nearest twin): fork 0.09 to 0.24, arch 0.11 to 0.22, limb 0.36 to 0.56, vine 0.47 to 0.51.
+- **Thick wood must not turn tighter than it is thick** (`hard` in boughs.js, `folds` in windows.js): its bark folds into itself at the elbow. Candidates that do are taken only if there is nothing else; an arch tries other crooks (`supple`).
+- **The air of the ways (`keep.d`) is known on a grid of 1 m, too coarse for a tight gap**: right in the middle of one 1.25 m wide it says one is outside. What grows near a gap is checked against the opening itself (`aside`, `settle`, `blocks`). Without that a stilt root stood in a gap of storm 23.
+- `lean`, `span`, `fig` and `hollow` are made as before (`span`'s two side limbs crook like the others).
 
 ## Pictures and timing
 **How sharp the picture is drawn** (`govern` in js/render/stage.js, `GpuClock` in js/render/gl.js; found 2026-12-24): `stats.gpuMs` counts the time the card waits for the processor to send plants and ground. At a small picture that is most of it: it read 13 to 14 ms at 60% size with the card 42% busy (`nvidia-smi`), so the picture stayed soft for good, in Cruise after about 3 km. Renewing buffers and textures changed nothing. So the frame is timed in two parts, and the first counts for at most 0.8 of the second (`px`) as long as no frames come late. Since then 90 to 100% over 6 km of river at 60 fps, 97 to 100% in the dogfight, with the card at 85 °C.
 `WAY='journey'` before `KM` in tools/fly-river.js flies the journey: 9.5 km past the first camp on 2026-12-24, 60 fps, one frame over 25 ms.
 
 A fight, in pictures: `index.html?q=high` with `--do "GAME.start('fight'),GAME.robot(6,true),GAME.run(8)" /abs/a.png` (a robot flies you round the easy way and shoots when it can; `GAME.run(s)` flies on s seconds and draws).
-`node tools/test-grow.mjs [--seed n]` (the jungle: triangles, gaps, clear routes, light on the ground) and `node tools/test-fly.mjs` (physics, a robot round the loop, crashes, water, ten minutes of random sticks). Seeds 1 and 11 each fail one check of the first; 7 is the game's.
+`node tools/test-grow.mjs [--seed n]` (the jungle: triangles, gaps, clear routes, light on the ground) and `node tools/test-fly.mjs` (physics, a robot round the loop, crashes, water, ten minutes of random sticks). Seed 11 fails one check of the first (route 1, 0.70 m clear), and did before the gaps were changed; 7 is the game's.
 `node tools/test-river.mjs [--long] [--far 10]` (the river as it grows: joints, gaps, sight, solids, memory; under a minute, 4 minutes, 6 minutes) and `node --expose-gc tools/test-cruise.mjs [--long]` (a robot up it, 2 or 10 km at two speeds).
 The river in the picture: `view.html?q=high&river=1&seed=7&k=0` with `--do "RIVER.still(1060, yaw, pitch, side, up)"` (metres up the river) or `--eval "RIVER.fly({ v: 25, secs: 60, from: 60 })"` (how smooth). The whole game up the river, kilometre by kilometre: `tools/fly-river.js`, whose first lines say how to run it.
 Add `--window x,y` to the next one for a real full-screen window at that place on the desktop: the only true test of smoothness. It takes over Greg's screen, so look first whether the desktop is idle.
