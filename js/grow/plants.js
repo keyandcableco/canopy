@@ -12,6 +12,14 @@ export const STAND_IN = {
   canopy_a: M('canopy', 'canopy', 2.5, 1.74, 2.9), canopy_b: M('canopy', 'canopy', 2.9, 1.45, 3.0), canopy_c: M('canopy', 'canopy', 2.2, 1.4, 2.1), drape_a: M('drape', 'drape', 0.6, 2.0, 0.6, -2.0), drape_b: M('drape', 'drape', 0.5, 1.2, 0.5, -1.2),
 };
 const Q = [0, 0, 0, 1];
+// the scanned logs, measured from their meshes: lines = the middle of the trunk and of its side stump (x, y, z, how thick), which is what one bumps into. The bent one was scanned standing on that stump, so it is tipped until it lies on both its ends;
+// low: where its underside is then
+const WOOD = {
+  log_a: { tip: 0, low: -0.03, lines: [[[-2.8, 0.37, 0.01, 0.07], [-2, 0.26, 0, 0.18], [-1.2, 0.19, 0, 0.2], [0, 0.13, 0.04, 0.18], [1.4, 0.16, 0.03, 0.18], [2.8, 0.21, 0.03, 0.16]]] },
+  log_b: { tip: 0.165, low: 0.31, lines: [[[-2.9, 1.17, 0.4, 0.17], [-2.4, 0.96, 0.45, 0.25], [-1.8, 0.74, 0.2, 0.25], [-1.4, 0.6, -0.07, 0.3], [-0.5, 0.86, -0.27, 0.27], [0.3, 1, -0.2, 0.29], [1.5, 1.06, -0.08, 0.3], [2.4, 1.1, -0.09, 0.34], [2.95, 0.96, 0, 0.22]], [[-1.7, 0.42, -0.36, 0.14], [-2.2, 0.4, -0.04, 0.1], [-2.4, 0.03, -0.22, 0.1]]] },
+};
+// v turned by q
+const turn = ([x, y, z, w], [a, b, c]) => { const i = 2 * (y * c - z * b), j = 2 * (z * a - x * c), k = 2 * (x * b - y * a); return [a + w * i + y * k - z * j, b + w * j + z * i - x * k, c + w * k + x * j - y * i]; };
 
 export class Garden {
   // plan: { keep, wins, figs }. inside(x, z): there one can bump into things. name: of their random numbers
@@ -103,12 +111,17 @@ export class Garden {
     for (let z = o.bed[0]; z < o.bed[1]; z += 1.25) { const [x, w] = o.stream(z), n = land.nz.n2(z / 9, 2.2); for (let k = 0; k < 3 * o.each; k++) if (r() < 0.42 + n * 0.8) { const s = r.sign(); put(x + s * w * r.in(0.35, 1.5), z + r.bell(), Math.pow(r(), 2.2) * 1.5 + 0.16); } }
     for (let i = 0; i < o.stones; i++) { const [x, z] = o.stoneAt(), big = Math.pow(r(), 2) * 2.2 + 0.4; put(x, z, big); for (let k = r.int(1, 4); k > 0; k--) put(x + r.bell() * (big + 0.6), z + r.bell() * (big + 0.6), big * r.in(0.15, 0.5)); }
   }
-  // scanned dead trunks lying about
+  // scanned dead trunks lying about. Each is turned until the ground carries it all along, or it is left out: a log that hangs in the air looks wrong. Solid along its own middle line, so one can fly wherever one sees through
   wood(o) {
-    const { r, land } = this, G = this.g.log || [], h = land.height; if (!G.length) return;
-    for (let i = 0, n = 0; i < o.tries && n < o.wood; i++) { const [x, z] = o.woodAt(), m = r.pick(G), s = r.in(0.8, 1.5) * (o.woodSize || 1), yaw = r() * TAU, along = m.wx > m.wz, L = Math.max(m.wx, m.wz) * s * 0.46, c = Math.cos(yaw), k = Math.sin(yaw), dx = along ? c : k, dz = along ? -k : c, y0 = h(x - dx * L, z - dz * L), y1 = h(x + dx * L, z + dz * L), y = Math.max(h(x, z), (y0 + y1) / 2), R = Math.min(m.wx, m.wz, m.h) * s * 0.42; if (y < 0.1 || [-1.1, -0.7, -0.35, 0, 0.35, 0.7, 1.1].some(t => this.plan.keep.d(x + dx * L * t, lerp(y0, y1, t / 2 + 0.5) + R, z + dz * L * t) < R + 0.3) || o.trees.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 1.7)) continue;
-      const up = unit(-dx * (y1 - y0) / (2 * L), 1, -dz * (y1 - y0) / (2 * L)); this.add(m, x, y - 0.03, z, standing(up, yaw, Q), s, r.in(-0.6, 0.5), 1); if (this.inside(x, z)) this.solids.capsule(x - dx * L, y0 + R * 0.75, z - dz * L, x + dx * L, y1 + R * 0.75, z + dz * L, R, { mat: 'hard', what: 'dead wood' }); n++;
-      const F = this.g.fern || []; for (let j = 0; j < 6 && F.length; j++) { const t = r.in(-1, 1), sd = r.sign() * (R + r.in(0.25, 0.6)), f = r.pick(F), px = x + dx * L * t - dz * sd, pz = z + dz * L * t + dx * sd; this.add(f, px, h(px, pz), pz, standing(unit(r.bell() * 0.2, 1, r.bell() * 0.2), r() * TAU, Q), Math.min(2, r.in(0.5, 1.1) / f.w), r.in(0, 0.8), 0.8); } }
+    const { r, land } = this, G = (this.g.log || []).filter(m => WOOD[m.name]), h = land.height; if (!G.length) return;
+    for (let i = 0, n = 0; i < o.tries && n < o.wood; i++) {
+      const [x, z] = o.woodAt(), m = r.pick(G), { tip, low, lines } = WOOD[m.name], s = r.in(0.8, 1.5) * (o.woodSize || 1), L = m.wx * s * 0.46; if (o.trees.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 1.7)) continue;
+      let yaw, dx, dz, y0, y1, hump, lies = false; for (let k = 0; k < 6 && !lies; k++) { yaw = r() * TAU; dx = Math.cos(yaw); dz = -Math.sin(yaw); y0 = h(x - dx * L, z - dz * L); y1 = h(x + dx * L, z + dz * L); const d = [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].map(t => h(x + dx * L * t, z + dz * L * t) - lerp(y0, y1, t / 2 + 0.5)); hump = Math.max(0, ...d); lies = hump - Math.min(0, ...d) < 0.25 + 0.1 * s; }
+      const y = (y0 + y1) / 2 + hump * 0.7; if (!lies || y < 0.1) continue; const up = unit(-dx * (y1 - y0) / (2 * L), 1, -dz * (y1 - y0) / (2 * L)), [a, b, c, w] = standing(up, yaw, Q), e = -Math.sin(tip / 2), f = Math.cos(tip / 2), q = [a * f + b * e, b * f - a * e, c * f + w * e, w * f - c * e], sink = (low + 0.05) * s, at = [x - up[0] * sink, y - up[1] * sink, z - up[2] * sink];          // q: tipped first, then stood on the slope
+      const W = lines.map(l => l.map(p => { const v = turn(q, p); return [at[0] + v[0] * s, at[1] + v[1] * s, at[2] + v[2] * s, p[3] * s]; })); if (W.some(l => l.some((p, j) => this.plan.keep.d(p[0], p[1], p[2]) < p[3] + 0.3 || (j && this.plan.keep.d((p[0] + l[j - 1][0]) / 2, (p[1] + l[j - 1][1]) / 2, (p[2] + l[j - 1][2]) / 2) < p[3] + 0.3)))) continue;
+      this.add(m, ...at, q, s, r.in(-0.6, 0.5), 1); if (this.inside(x, z)) for (const l of W) for (let j = 1; j < l.length; j++) { const p = l[j - 1], t = l[j]; this.solids.capsule(p[0], p[1], p[2], t[0], t[1], t[2], (p[3] + t[3]) / 2, { mat: 'hard', what: 'dead wood' }); } n++;
+      const F = this.g.fern || []; for (let j = 0; j < 6 && F.length; j++) { const t = r.in(-1, 1), sd = r.sign() * (0.3 * s + r.in(0.25, 0.6)), f = r.pick(F), px = x + dx * L * t - dz * sd, pz = z + dz * L * t + dx * sd; this.add(f, px, h(px, pz), pz, standing(unit(r.bell() * 0.2, 1, r.bell() * 0.2), r() * TAU, Q), Math.min(2, r.in(0.5, 1.1) / f.w), r.in(0, 0.8), 0.8); }
+    }
   }
   items() { const o = {}; for (const [k, v] of Object.entries(this.out)) o[k] = Float32Array.from(v); return o; }
 }

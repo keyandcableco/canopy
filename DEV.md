@@ -238,6 +238,8 @@ Built 2026-12-26. Greg: the gaps "tend to end up looking a lot alike". They did 
 
 A fight, in pictures: `index.html?q=high` with `--do "GAME.start('fight'),GAME.robot(6,true),GAME.run(8)" /abs/a.png` (a robot flies you round the easy way and shoots when it can; `GAME.run(s)` flies on s seconds and draws).
 `node tools/test-grow.mjs [--seed n]` (the jungle: triangles, gaps, clear routes, light on the ground) and `node tools/test-fly.mjs` (physics, a robot round the loop, crashes, water, ten minutes of random sticks). Seed 11 fails one check of the first (route 1, 0.70 m clear), and did before the gaps were changed; 7 is the game's.
+`node tools/test-logs.mjs [--seed 7] [--first 0] [--count 40]` (the loose logs against the meshes that are drawn: solid where one sees wood and nowhere else, both ends on the ground; half a minute). A log's solid follows `WOOD` in js/grow/plants.js, measured from its mesh: a new or another mesh needs its own lines there, or it is not set out.
+
 `node tools/test-river.mjs [--long] [--far 10]` (the river as it grows: joints, gaps, sight, solids, memory; under a minute, 4 minutes, 6 minutes) and `node --expose-gc tools/test-cruise.mjs [--long]` (a robot up it, 2 or 10 km at two speeds).
 The river in the picture: `view.html?q=high&river=1&seed=7&k=0` with `--do "RIVER.still(1060, yaw, pitch, side, up)"` (metres up the river) or `--eval "RIVER.fly({ v: 25, secs: 60, from: 60 })"` (how smooth). The whole game up the river, kilometre by kilometre: `tools/fly-river.js`, whose first lines say how to run it.
 Add `--window x,y` to the next one for a real full-screen window at that place on the desktop: the only true test of smoothness. It takes over Greg's screen, so look first whether the desktop is idle.
