@@ -39,7 +39,7 @@ It opens full screen on the NVIDIA card, on whichever screen has the higher refr
 | Send a missile | E | left trigger | C1 on the DJI controller, or by itself |
 | Auto-lock on and off | L | L on the keyboard | L on the keyboard |
 
-On the title, up and down choose between the dogfight, free flight, the journey, the storm and Cruise, left and right the rival, or the arena. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
+On the title, up and down choose between the dogfight, free flight, the journey, the storm, Cruise and Cruise in the snow, left and right the rival, or the arena. On the keys, hold the left Shift to fly at full stick. A radio's raised throttle starts it.
 
 Propellers, camera tilt, stick mode and sound are in the pause menu. A game pad starts in Mode 2. A radio must show its throttle at the bottom once before it may fly.
 
@@ -81,11 +81,22 @@ One way through the jungle, a gap every 30 metres, and a storm behind you. How f
 - **You see it come:** the evening turns grey, it rains, and at the end the picture tears.
 - **The amber hoop** is the gap that is due, the pale one the gap after it.
 - **A crash ends the run.** "Once more", or R while flying, starts again at once.
+- **About one gap in five is of stone** from 300 metres on, never two running: a gate, a door in a wall, a small bridge. They are exactly as tight as the storm asks at that distance, where a gap in wood comes out a little wider.
 - **Your best run flies with you** as a small blue light. Each of the three storms has a jungle and a best of its own.
+- **A best from before the stone gates came** (28 December 2026) is still the distance to beat, but its blue light is gone: it would fly through stone. Your next best brings one back.
 
 ## Along the river
 
 Every few hundred metres is another kind of place, never the same twice running, with quiet water between: a flooded wood, a gorge, a hall of giants, a thicket, a clearing, a hall of figs, and a fallen giant you can fly along, under, or through. The light goes through a day on the way from the first camp to the last: morning, mist, a storm, gold, then the moon.
+
+People were here once. What they left, the forest has taken back:
+
+- **Bridges.** From the second mast on, an old stone bridge crosses the stream on about three stretches in five, and you fly under its arch. Now and then it is an aqueduct across the whole valley floor, with more arches to either side that count too.
+- **Lost temples.** About every seventh place, the first some three kilometres up: the gaps there are gates and doors in stone walls, and beside the easy way stand a roofless hall, a tower, a colonnade or a terrace. Their doors and windows are yours to thread in any order; they chime and count, and nobody minds one you leave out.
+- **Snow country.** From about 14 kilometres the first firs stand among the jungle trees and the far ridges are white. At about 16 the snow lies, and from 16.6 kilometres the stream is frozen: you can land on the ice, and falling onto it costs you no more than falling onto the bank. The wind and the birds change with it. Ten kilometres on it thaws; one journey's length after the first snow it comes again.
+- **Abandoned works** in the snow country, where a flooded wood or a fig hall would have been: a concrete shell, a tower, and pipes to fly through.
+
+Stone is as hard as wood, and what you see of it is what you hit. A knock leaves grit and a little dust.
 
 ## Cruise
 
@@ -96,6 +107,9 @@ A jungle river that grows ahead of you as you fly and never ends. No clock, no s
 - **The display fades** after six seconds. H or a pause brings it back.
 - **A crash** puts you back at the last safe spot.
 - **It remembers how far you came** and goes on from there. "Start again" in the pause menu goes back to the beginning, and forgets it.
+- **"Cruise in the snow"**, beside it on the title and in the pause menu, starts the same river at kilometre 16.6, where the water turns to ice. It leaves how far you really came alone, and "Start again" there goes back to where the snow begins.
+
+The pages after a dogfight and after a storm run offer every other way to play too, under their own rows.
 
 ## Above the trees
 
@@ -164,6 +178,22 @@ node tools/test-river.mjs
 ```bash
 node tools/test-cruise.mjs
 ```
+
+The same further up: a lost temple at 3 kilometres, and the snow country with its ice, a temple and a works at 16.7 (each about a minute; `--stone` fails where nothing is built):
+
+```bash
+node tools/test-river.mjs --first 48 --count 14 --stone
+node tools/test-river.mjs --first 278 --count 14 --stone
+node --expose-gc tools/test-cruise.mjs --no-trip --from 290
+```
+
+When the snow comes and goes, a few seconds:
+
+```bash
+node tools/test-climate.mjs
+```
+
+To see the snow country without flying there: `index.html?auto=cruise&from=17` starts Cruise at kilometre 17, and does not touch how far you really came.
 
 The land seen from above the trees, two seconds:
 

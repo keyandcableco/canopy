@@ -32,12 +32,13 @@ function breeze(x, y, z, t, o) { const k = 0.12 + Math.min(0.3, y * 0.012); o[0]
 
 export class Flight {
   // In winter (jungle.winter) the floor is snow, and ice over the stream: `height` is still the stream's bed, so that tells the two apart (`under`, for how it bounces and sounds).
+  // The river is cold by the place: it has an `under(x, z)` of its own, 'ice', 'snow' or nothing, and where that says something there is no water to fall into.
   // spec: the craft's numbers. bounds: where it may fly (js/fly/bounds.js). endless: a pack that never runs down, real: one that can run out. room, brisk: a safe spot is clear by so many metres, and is not taken at more than so many m/s
   constructor(jungle, o = {}) {
     this.spec = o.spec || CRAFT.spec; this.haven = null; this.lock = false; this.stay = false;      // haven: where a fight puts you back; lock: hangs until it says go; stay: lost the fight, so no coming back
     this.bounds = o.bounds || (jungle.mid ? river(jungle) : round(jungle)); this.top = this.bounds.top; this.room = o.room || 0.5; this.brisk = o.brisk || 16; this.left = 99; this.high = false; this.fall = TUMBLE;
     this.J = jungle; this.flight = o.flight || 'easy'; this.blades = o.blades || 3; this.real = !!o.real; this.sprung = !!o.sprung; this.radio = !!o.radio; this.on = {}; this.st = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 };
-    this.quad = new Quad(fitted(this.spec, this.blades), { solids: jungle.solids, gravity: 9.81, wind: breeze, under: jungle.winter ? (x, z) => jungle.height(x, z) < jungle.waterY ? 'ice' : 'snow' : null }); this.quad.endless = !!o.endless; this.pilot = new Pilot(this.quad); this.revs = this.quad.d.fullW / derive(this.spec).fullW;
+    this.quad = new Quad(fitted(this.spec, this.blades), { solids: jungle.solids, gravity: 9.81, wind: breeze, under: jungle.winter ? (x, z) => jungle.height(x, z) < jungle.waterY ? 'ice' : 'snow' : jungle.under ? (x, z) => jungle.under(x, z) : null }); this.quad.endless = !!o.endless; this.pilot = new Pilot(this.quad); this.revs = this.quad.d.fullW / derive(this.spec).fullW;
     this.pose = { p: [0, 0, 0], q: [0, 0, 0, 1] }; this._was = new Float64Array(7); this._last = [0, 0, 0]; this._jam = [0, 0, 0]; this.spots = Array.from({ length: SPOTS }, () => ({ p: [0, 0, 0], yaw: 0, t: -1 })); this.home = { p: [...jungle.spawn.p], yaw: jungle.spawn.yaw, t: 0 };
     this.moving = jungle.changed !== undefined; this.seen = new Set(); this._list();      // moving: a river. seen: the windows found, by id
     this.apply(); this.start();
@@ -47,7 +48,7 @@ export class Flight {
     const L = this.J.windows, was = this.windows || [], out = []; this.changed = this.J.changed;
     for (let i = 0; i < L.length; i++) {
       const w = L[i], id = w.id === undefined ? i : w.id; let o = this.moving ? was.find(x => x.id === id) : null;
-      if (!o) { const l = Math.hypot(...w.n) || 1, n = w.n.map(v => v / l), h = Math.hypot(n[0], n[2]), r = h > 0.05 ? [-n[2] / h, 0, n[0] / h] : w.right || [1, 0, 0],      /* a hole in a roof says itself how it is turned */ u = [r[1] * n[2] - r[2] * n[1], r[2] * n[0] - r[0] * n[2], r[0] * n[1] - r[1] * n[0]]; o = { i, id, c: w.c, n, r, u, hw: w.w / 2 * 1.08, hh: w.h / 2 * 1.08, level: w.level, kind: w.kind, found: this.seen.has(id) }; } o.i = out.length; out.push(o);
+      if (!o) { const l = Math.hypot(...w.n) || 1, n = w.n.map(v => v / l), h = Math.hypot(n[0], n[2]), r = h > 0.05 ? [-n[2] / h, 0, n[0] / h] : w.right || [1, 0, 0],      /* a hole in a roof says itself how it is turned */ u = [r[1] * n[2] - r[2] * n[1], r[2] * n[0] - r[0] * n[2], r[0] * n[1] - r[1] * n[0]]; o = { i, id, c: w.c, n, r, u, hw: w.w / 2 * 1.08, hh: w.h / 2 * 1.08, level: w.level, kind: w.kind, route: w.route, found: this.seen.has(id) }; } o.i = out.length; out.push(o);
     }
     this.windows = out;
   }
@@ -95,7 +96,7 @@ export class Flight {
   _heal() { const q = this.quad; console.warn('flight numbers went wrong: starting again'); q.bad = false; for (const a of [q.u, q.cur, q.thrust, q.gust, q._n]) a.fill(0); q.vb = q.voc(); q.amps = q.wash = 0; this.healed = (this.healed || 0) + 1; this.back(); }
 
   _bumps(dt) {
-    const q = this.quad; this.bump += dt; for (const h of q.hits) if (h.v > 0.5 && !(q.armed && this.pilot.landed)) { this.bump = 0; if (this.on.hit) this.on.hit(h.v, h.mat, h.p); } q.hits.length = 0;
+    const q = this.quad; this.bump += dt; for (const h of q.hits) if (h.v > 0.5 && !(q.armed && this.pilot.landed)) { this.bump = 0; if (this.on.hit) this.on.hit(h.v, h.mat, h.p, h.n); } q.hits.length = 0;
     const k = q.knock; q.knock = 0; if (this.state !== 'fly') return; if (k > 0.6) { this.bump = 0; if (this.streak) { if (this.on.streak) this.on.streak(this.streak); this.streak = 0; } } if (k > HARD) this.crash('hit', k);
   }
   // hit: something hard, down: on its back or wedged, water, range: out of the area, empty: the pack has run out, shot: in a fight (running: with a prop gone the other motors go on)
@@ -119,10 +120,10 @@ export class Flight {
   }
   clear(x, y, z, r) { this.J.solids.near(x, y, z, r, NEAR); for (const s of NEAR) if (s.mat !== 'leaf' && !s.off && Solids.push(s, x, y, z, r, N) > 0) return false; return true; }
 
-  // water (not in winter: the stream is ice, and the grower made it the floor), the edge of the area, lying on its back, wedged; and good places to come back to
+  // water (not in winter, nor where the river is frozen: the stream is ice, and the grower made it the floor), the edge of the area, lying on its back, wedged; and good places to come back to
   _trouble(dt) {
     const q = this.quad, p = q.p, J = this.J, gy = J.height(p[0], p[2]); if (this.state !== 'fly') return;
-    if (!J.winter && p[1] - 0.03 < J.waterY && gy < J.waterY) { this.crash('water'); return; }
+    if (!J.winter && p[1] - 0.03 < J.waterY && gy < J.waterY && !(J.under && J.under(p[0], p[2]))) { this.crash('water'); return; }
     const B = this.bounds; this.left = B.left(p); this.high = B.high;      // metres to the edge of the area, and whether that is the ceiling
     this.signal = B.signal(p); if (this.signal >= 1) { this.crash('range'); return; }
     const up = q.up(U)[1], sp = Math.hypot(q.v[0], q.v[1], q.v[2]); if (q.contact > 0.3 && up < 0.35 && sp < 1.2) this.down += dt; else this.down = Math.max(0, this.down - dt * 2);

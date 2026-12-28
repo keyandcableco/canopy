@@ -1,7 +1,7 @@
 // Canopy — js/render/glsl.js: the shader text every pass shares: the frame's numbers, small tools, the mist, and one light for everything (bark, ground, leaves, water
 // and the guests that the fly part adds), so nothing looks pasted in.
 export const FLASHES = 6;
-export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1 + 2 + 2;      // size of the block below, in vec4
+export const FRAME_VEC4 = 4 * 4 + 16 + 3 + 9 + 4 + FLASHES * 2 + 1 + 2 + 2 + 1;      // size of the block below, in vec4
 export const FRAME = /* glsl */`
 layout(std140) uniform Frame {
   mat4 uVP, uVPn, uPrevVP, uInvVP;      // with TAA jitter, without, last frame's without, inverse of the first
@@ -27,11 +27,20 @@ layout(std140) uniform Frame {
   vec4 uShock;     // a burst that shakes the leaves: centre, how far its front has got (0 = none)
   vec4 uSunIn, uVolIn;      // river only: where the sun map and the sky volume hold what belongs there: middle x, z, half size x, z (the sun map's measured where the rays meet y = 0)
   vec4 uFar;       // river only: the render origin's true place x, z, less whole 8192 m; how much of the wide view above the trees there is (far.js); -
-  vec4 uWeather;   // night, rain, winter (snow lies, the stream is ice), how hard snow falls
+  vec4 uWeather;   // night, rain, winter (snow lies, the stream is ice; up the river: how cold it is where the eye is, 0..1), how hard snow falls
+  vec4 uSnow;      // river only: where up the river snow lies (the band of js/grow/climate.js): it comes from, is full at, thaws from, is gone at; metres towards -z from the render origin
 };
 #define PI 3.14159265
-// winter, 0 or 1. Only the programs compiled for a snowed-in world (SNOW) and the guests ask the frame; for all others it is nothing, and the compiler takes every line of it out again: the jungle pays nothing for the snow
-#if defined(SNOW) || defined(GUEST)
+// how cold it is at z, 0 jungle .. 1 winter: cold() of js/grow/climate.js once more, so that the picture has snow and ice exactly where the flight has them
+float chill(float z) { return smoothstep(uSnow.x, uSnow.y, -z) * (1. - smoothstep(uSnow.z, uSnow.w, -z)); }
+// winter, 0..1. Only the programs compiled for a snowed-in world (SNOW) and the guests ask the frame; for all others it is nothing, and the compiler takes every line of it out again: the jungle pays nothing for the snow.
+// Up the river winter comes and goes along the way (SNOWLINE): every pixel works out its own first thing, FROST(place, a slow noise 0..1): gCold is the climate there, gFrost what lies, which comes in patches
+#if defined(SNOWLINE)
+float gCold, gFrost;
+#define WINTER gFrost
+#define FROST(p, n) gCold = chill((p).z); gFrost = smoothstep(0., .25, gCold * 1.25 - (n));      // nothing at 0 and all of it at 1 whatever the noise; between, the patches grow until they meet
+#define PATCH (6. / 256.)
+#elif defined(SNOW) || defined(GUEST)
 #define WINTER uWeather.z
 #else
 #define WINTER 0.

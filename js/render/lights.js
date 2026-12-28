@@ -23,6 +23,9 @@ const AS = ['rain', 'night', 'flakes'], FULL = Object.fromEntries(Object.keys(LI
 // between two lights every number goes by its ratio, so that a bright one does not drown the way to a dark one; rain and night may be 0 and go straight
 const mid = (a, b, k) => a === b ? a : a * (b / a) ** k;
 export function shine(look, a, b = a, k = 0) { const A = FULL[a], B = FULL[b]; for (const n in A) { const u = A[n], v = B[n]; if (typeof u === 'number') look[n] = AS.includes(n) ? u + (v - u) * k : mid(u, v, k); else { if (look[n] === LOOK[n]) look[n] = [...u]; for (let i = 0; i < 3; i++) look[n][i] = mid(u[i], v[i], k); } } return look; }
+// winter up the river is the world, not an hour (js/grow/climate.js), but it changes whatever light it is: c (0..1, how cold it is where one flies) takes every number and colour 45% of the way to the light `winter`,
+// by ratio, and lets snow fall. After shine(), before breathe(). c = 0 touches nothing
+export function chill(look, c) { if (!(c > 0)) return look; const W = FULL.winter, k = .45 * c; for (const n in W) { const v = W[n], u = look[n]; if (AS.includes(n) || n === 'fire') continue; if (typeof v === 'number') look[n] = mid(u, v, k); else for (let i = 0; i < 3; i++) u[i] = mid(u[i], v[i], k); } look.flakes = .5 * c; return look; }
 // which light it is so far up the river: [one, the next, how far towards it]
 export function hour(m) { const t = Math.max(0, m) / HOUR, i = Math.floor(t), k = Math.max(0, (t - i - 1 + SLIDE) / SLIDE), n = DAY.length; return [DAY[i % n], DAY[(i + 1) % n], k * k * (3 - 2 * k)]; }
 
@@ -31,7 +34,9 @@ const AIR = {
   flooded: { fog: 2.4, fogH: .32, fogAll: .85, sky: [.92, 1.02, 1.08], colour: .94 }, gorge: { fog: .8, fogAll: .8, sunMist: 1.35, sky: [.92, 1, 1.12], leak: 1.2 }, hall: { fog: .35, fogAll: .42, sunMist: 1.7, sky: [1.05, 1, .95] },
   court: { fog: .7, fogAll: 2.1, sunMist: .62, sun: [.9, .92, .96], sky: [1.05, 1, .95] },          // the hall as an arena: hazy enough that one never sees its edge
   thicket: { fogAll: 1.15, leak: 2.1, mistAll: 1.5, sun: [.86, .95, .70], sky: [.90, 1.04, .84], colour: 1.08 }, clearing: { fog: .40, fogAll: .38, sun: [1.12, 1.12, 1.08], sky: [1.12, 1.18, 1.28], mistSky: .55, colour: 1.08 },
-  fallen: { fog: .7, fogAll: .75, sun: [1.08, 1.02, .92] }, figs: { fog: 1.25, fogAll: 1.5, sun: [1.05, 1, .85], sky: [1.04, 1, .92], sunMist: 1.25 }
+  fallen: { fog: .7, fogAll: .75, sun: [1.08, 1.02, .92] }, figs: { fog: 1.25, fogAll: 1.5, sun: [1.05, 1, .85], sky: [1.04, 1, .92], sunMist: 1.25 },
+  temple: { fog: .7, fogAll: 2.1, sunMist: .62, sun: [.9, .92, .96], sky: [1.05, 1, .95] },          // a temple by the river has the court's haze: old stone a little way off is a shape in the mist
+  works: { fog: .6, fogAll: .8, sunMist: 1.2, sky: [.96, 1, 1.07], colour: .94 }          // the abandoned works lie in the snow: clear cold air, the concrete grey in it
 };
 export function breathe(look, seed, m) { const p = stretch(seed, m), q = p ? share(p, m) : 0; return q ? air(look, p.name, q) : look; }
 // so much (0..1) of a place's air

@@ -27,15 +27,20 @@ export class Gfx {
     const gl = this.gl, todo = this.programs.filter(P => !P.ok); let n = 0;
     for (const P of todo) {
       if (this.par) while (!gl.getProgramParameter(P.p, this.par.COMPLETION_STATUS_KHR)) await new Promise(r => setTimeout(r, 8));
-      if (!gl.getProgramParameter(P.p, gl.LINK_STATUS)) { const L = gl.getShaderInfoLog(P.v) + gl.getShaderInfoLog(P.f) + gl.getProgramInfoLog(P.p); throw new Error(`shader ${P.name}: ${L}`); }
-      gl.useProgram(P.p); let unit = 0;
-      for (let i = 0, c = gl.getProgramParameter(P.p, gl.ACTIVE_UNIFORMS); i < c; i++) {
-        const a = gl.getActiveUniform(P.p, i), key = a.name.replace(/\[0\]$/, ''), loc = gl.getUniformLocation(P.p, a.name); if (!loc) continue; P.u[key] = loc;
-        if ([gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW, gl.UNSIGNED_INT_SAMPLER_2D].includes(a.type)) { P.unit[key] = unit; gl.uniform1i(loc, unit++); }
-      }
-      for (const [b, name] of this.ubos.entries()) { const k = gl.getUniformBlockIndex(P.p, name); if (k !== gl.INVALID_INDEX) gl.uniformBlockBinding(P.p, k, b); }
-      P.ok = true; onProgress?.(++n / todo.length);
+      this.done(P); onProgress?.(++n / todo.length);
     }
+  }
+  // one program, in the middle of a flight: false while the driver is still at it (nothing waits), else everything is looked up and it can be used
+  done(P) {
+    const gl = this.gl; if (P.ok) return true; if (this.par && !gl.getProgramParameter(P.p, this.par.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(P.p, gl.LINK_STATUS)) { const L = gl.getShaderInfoLog(P.v) + gl.getShaderInfoLog(P.f) + gl.getProgramInfoLog(P.p); throw new Error(`shader ${P.name}: ${L}`); }
+    gl.useProgram(P.p); let unit = 0;
+    for (let i = 0, c = gl.getProgramParameter(P.p, gl.ACTIVE_UNIFORMS); i < c; i++) {
+      const a = gl.getActiveUniform(P.p, i), key = a.name.replace(/\[0\]$/, ''), loc = gl.getUniformLocation(P.p, a.name); if (!loc) continue; P.u[key] = loc;
+      if ([gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW, gl.UNSIGNED_INT_SAMPLER_2D].includes(a.type)) { P.unit[key] = unit; gl.uniform1i(loc, unit++); }
+    }
+    for (const [b, name] of this.ubos.entries()) { const k = gl.getUniformBlockIndex(P.p, name); if (k !== gl.INVALID_INDEX) gl.uniformBlockBinding(P.p, k, b); }
+    return P.ok = true;
   }
   use(P) { this.gl.useProgram(P.p); this.P = P; return P; }
   tex(name, t, sampler = null) { const gl = this.gl, k = this.P.unit[name]; if (k === undefined) return; gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(t.target, t.id); gl.bindSampler(k, sampler); }

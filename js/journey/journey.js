@@ -46,7 +46,8 @@ export class Journey {
   }
   over_(P) { const { p, f } = P.pad; return { p: [p[0], p[1] + 1.4, p[2]], yaw: Math.atan2(-f[0], -f[1]) }; }      // hanging over a camp's deck, looking up the river
   fill(soc) { const q = this.f.quad; q.soc = soc; q.vb = q.voc(); this.wasSoc = soc; }
-  look() { this.changed = this.R.changed; this.posts.clear(); for (const P of this.R.pieces.values()) if (P.post) this.posts.set(P.post.m, P.post); if (this.posts.has(0) && !this.s.lit[0]) this.s.lit[0] = this.posts.get(0).top.map(v => +v.toFixed(1)); }
+  // A lit mast that stands is where its aerial is now, not where it was saved: the land may have been grown differently since (snow and ruins, 2026-12-28), and the link is asked of that place
+  look() { this.changed = this.R.changed; this.posts.clear(); const l = this.s.lit; for (const P of this.R.pieces.values()) if (P.post) { this.posts.set(P.post.m, P.post); if (P.post.m in l) l[P.post.m] = P.post.top.map(v => +v.toFixed(1)); } if (this.posts.has(0) && !this.s.lit[0]) this.s.lit[0] = this.posts.get(0).top.map(v => +v.toFixed(1)); }
 
   // the link from p to the two lit masts nearest to it, the better one
   dbAt(p) { let a = null, b = null, da = 1e9, db = 1e9; const l = this.s.lit; for (const m in l) { const d = Math.abs(l[m][2] - p[2]); if (d < da) { b = a; db = da; a = l[m]; da = d; } else if (d < db) { b = l[m]; db = d; } } return Math.max(a ? link(p, a, this.bare) : 0, b && db < 1500 ? link(p, b, this.bare) : -99); }

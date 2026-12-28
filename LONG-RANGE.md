@@ -27,7 +27,8 @@ One endless river valley per seed, three ways to fly it.
 
 - A chain of 60 m pieces along a winding valley, grown ahead in the background, the same every time from the same seed, also when you turn round. Eight pieces stand at once.
 - You can fly about 50 m to either side of the river; then slopes, thicker mist and a fading link turn you back.
-- A director gives every 180 to 420 m a character, never the same twice running, with quiet water between: stream, flooded wood, gorge, hall of giants, thicket, clearing, fallen giant, fig hall. Later: ridge, waterfall, ruins, a wreck.
+- A director gives every 180 to 420 m a character, never the same twice running, with quiet water between: stream, flooded wood, gorge, hall of giants, thicket, clearing, fallen giant, fig hall. Since 2026-12-28 also a lost temple (one place in seven) and, where the water is ice, an abandoned works. Later: ridge, waterfall, a wreck.
+- Winter comes by the kilometre (js/grow/climate.js): firs from 14.4 km, snow from 15.8, ice from 16.6 to 27.1, and again one journey's length (25.9 km) on. The water stays level; the far ridges whiten first.
 - Five lights, sliding slowly: morning, mist, storm, gold, moon. (Planned as one per stage; the journey has three stages, so they are spread over the whole way instead: about 5 km each, camp 1 in mist, camp 2 in gold, the last camp at daybreak.)
 - A gap every 45 to 60 m instead of every 25, each in sight three seconds before it, with an easy line of at least 2.1 m past every hard one.
 
@@ -48,7 +49,7 @@ One endless river valley per seed, three ways to fly it.
 | 4 | Places and light: the characters above, five lights | twenty pictures, one every 300 m, can be told apart; the dogfight gets the best ones as new arenas |
 | 5 | The gap run: storm, tightening, ghost | a robot's distance falls as skill falls; Greg wants a second go |
 | 6 | Above the trees: crowns as pictures, far ridges, clouds | climbing out shows no switch, still 60 fps |
-| 7 | Later: waterfall, ruins, a wreck, someone else out there | |
+| 7 | Later: waterfall, ruins, a wreck, someone else out there. **Partly built 2026-12-28: the ruins** (stone bridges and aqueducts, lost temples, abandoned works) **and a snow country** from about 16 km with a frozen stream, which was not in this plan (Greg asked for the arenas' snow and ruins on the river). Left: the waterfall, a wreck, someone else out there | a robot flies each stage of each river and every storm again (the commands: DEV.md, "The proofs") |
 
 Greg flies after steps 2, 3, 4 and 5; each can change the next.
 

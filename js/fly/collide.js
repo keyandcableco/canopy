@@ -186,7 +186,13 @@ function closestTri(a, b, c, px, py, pz, o) {         // Ericson, Real-Time Coll
   set(a[0] + abx * v + acx * w, a[1] + aby * v + acy * w, a[2] + abz * v + acz * w);
 }
 
-function raySolid(s, ox, oy, oz, dx, dy, dz, max) {
+// the box round a solid, [lo, hi], by the very sums the grid files it with: js/grow/piece.js packs a river piece's boxes and cylinders by it, so that js/fly/patches.js finds them in the same cells
+export function bounds(s) {
+  if (s.t === 0) return Solids.prototype._boxBounds(s); if (s.t === 1) return [s.c.map(v => v - s.r), s.c.map(v => v + s.r)]; if (s.t === 3) return [[s.c[0] - s.r, s.c[1] - s.hh, s.c[2] - s.r], [s.c[0] + s.r, s.c[1] + s.hh, s.c[2] + s.r]];
+  const r = s.t === 2 ? s.r : 0, l = s.t === 2 ? [s.a, s.b] : [s.a, s.b, s.c]; return [[0, 1, 2].map(i => Math.min(...l.map(p => p[i])) - r), [0, 1, 2].map(i => Math.max(...l.map(p => p[i])) + r)];
+}
+// a ray against one solid (patches.js sends its boxes and cylinders through here: one sum for both)
+export function raySolid(s, ox, oy, oz, dx, dy, dz, max) {
   if (s.t === 0) {
     let px = ox - s.c[0], py = oy - s.c[1], pz = oz - s.c[2];
     if (s.q) { T1[0] = px; T1[1] = py; T1[2] = pz; qirot(s.q, T1, T2); px = T2[0]; py = T2[1]; pz = T2[2]; T1[0] = dx; T1[1] = dy; T1[2] = dz; qirot(s.q, T1, T2); dx = T2[0]; dy = T2[1]; dz = T2[2]; }

@@ -35,7 +35,13 @@ mat3 frameOf(vec3 n, vec3 p, vec2 uv) {      // tangent frame from how position 
 vec3 bump(vec2 xy, float k) { vec2 s = (xy * 2. - 1.) * vec2(k, -k); return vec3(s, sqrt(max(0., 1. - dot(s, s)))); }
 #ifdef SNOW
 // winter (the programs of a snowed-in world only). Snow lies where it could fall: not under a roof or in a room, which the jungle's volume of open sky knows (0 there, well above it under any tree); through a door it drifts in a metre or two
-uniform sampler3D tSky; float fell(vec3 p) { return smoothstep(.03, .08, textureLod(tSky, (fold(p) + vec3(0., .7, 0.) - uVolO.xyz) * uVolS.xyz, 0.).r); }
+uniform sampler3D tSky;
+#ifdef RIVER
+// (the river's volume wraps round and holds only what is near, uVolIn: beyond that, far off in the mist, snow lies wherever it is cold)
+float fell(vec3 p) { vec2 d = uVolIn.zw - abs(p.xz - uVolIn.xy); float w = clamp(min(d.x, d.y) * .1, 0., 1.); return w > 0. ? mix(1., smoothstep(.03, .08, textureLod(tSky, (p + vec3(0., .7, 0.) - uVolO.xyz) * uVolS.xyz, 0.).r), w) : 1.; }
+#else
+float fell(vec3 p) { return smoothstep(.03, .08, textureLod(tSky, (fold(p) + vec3(0., .7, 0.) - uVolO.xyz) * uVolS.xyz, 0.).r); }
+#endif
 float lump(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1., 0.), vec2(127.1, 311.7)), dot(i + vec2(0., 1.), vec2(127.1, 311.7)), dot(i + 1., vec2(127.1, 311.7)))) * 43758.5453); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
 #else
 #define fell(p) 1.
@@ -87,8 +93,14 @@ flat in float vLayer; in vec2 vUV; void main() { if (texture(tPlant, vec3(vUV, v
 #else
 flat in vec4 vFlat; in vec4 vP; in vec3 vN; in vec2 vUV; in vec4 vC;
 ${PER}
+#ifdef SNOWLINE
+uniform sampler2D tNoise;
+#endif
 void main() {
   fade(vP.xyz);
+#ifdef SNOWLINE
+  FROST(vP, texture(tNoise, vP.xz * PATCH).r)
+#endif
   float dz = ignT(gl_FragCoord.xy); if (vFlat.z > 0. ? dz > vFlat.z : vFlat.z < 0. ? dz < -vFlat.z : false) discard;      // cross-fade between detail levels
   vec3 at = vec3(vUV, vFlat.x); vec4 d = texture(tPlant, at);
   // far leaves keep their cover: smaller mips blur the cut-out, so lift it, then sharpen it to one pixel and let the jitter smooth it
@@ -162,6 +174,9 @@ flat in float vLayer; in vec3 vP, vN; in vec2 vUV; in vec4 vC;
 ${SURF}${PER}
 void main() {
   fade(vP);
+#ifdef SNOWLINE
+  FROST(vP, texture(tNoise, vP.xz * PATCH).r)
+#endif
   int l = int(vLayer + .5); vec2 uv = vUV / tileOf(l), dx = dFdx(uv), dy = dFdy(uv); vec4 d, m; vec3 c, n; float wet, e, up;
   vec4 no = texture(tNoise, vUV * vec2(.21, .13) + vLayer * .37), nf = texture(tNoise, vUV * 1.7), n3 = texture(tNoise, vP.xz * PER(.043) + vP.y * .031);
   vec3 N = normalize(vN), v = uCam.xyz - vP; if (dot(N, v) < 0. && !gl_FrontFacing) N = -N; mat3 F = frameOf(N, vP, vUV); up = N.y * .5 + .5;
@@ -253,6 +268,9 @@ Mat wall(int l, vec2 s, vec3 N, float k, out vec3 dn) {
 #endif
 void main() {
   fade(vP);
+#ifdef SNOWLINE
+  FROST(vP, texture(tNoise, vP.xz * PATCH).r)
+#endif
   vec2 x = vP.xz; vec3 N = normalize(vN), v = uCam.xyz - vP; float far = length(v), steep = 0.;
   vec4 n0 = texture(tNoise, x * PER(.017)), n1 = texture(tNoise, x * PER(.11) + .3), n2 = texture(tNoise, x * PER(.73));
   vec4 w = vC; w += (n1 - .5) * .45 + (n2 - .5) * .25; w = clamp(w, 0., 1.); w.a = clamp(vC.a + (n1.a - .5) * .3, 0., 1.);
@@ -320,6 +338,9 @@ void main() { float w = (1. - vQ.y * vQ.y) * (.75 - .25 * vQ.y); if (abs(vQ.x) >
 // their place in the world, never from the camera: they are always the same leaves.
 export const litterVS = /* glsl */`
 out vec2 vQ; out vec3 vN, vP; flat out vec4 vR; const int W = 84;
+#ifdef SNOWLINE
+uniform sampler2D tNoise;
+#endif
 #ifdef RIVER
 uniform sampler2DArray tH; uniform sampler2DArray tMix; uniform vec4 uNear[3]; const float C = 256. / 1347.;      // the piece round the camera and its neighbours, the one with the largest z first: place x, z, slot (below 0: not there), points across
 vec4 piece(vec2 x) { return uNear[clamp(1 - int(floor((x.y - uNear[1].y) * 2. / float(ROWS))), 0, 2)]; }
@@ -341,6 +362,9 @@ void main() {
 #endif
   float d = distance(x, uCam.xz), y = hAt(x);
   vec4 m = MIX; float s = mix(.020, .062, b.x * b.x) * smoothstep(13.5, 9., length(vec3(d, uCam.y - y, 0.)));
+#ifdef SNOWLINE
+  FROST(vec3(x.x, y, x.y), textureLod(tNoise, x * PATCH, 0.).r) s *= step(gFrost, .12);      // no brown leaves on the snow: they end where its first patches begin
+#endif
   if (a.z > .10 + m.r * 1.15 || s <= 0. || y < uUV.z + .01) { gl_Position = vec4(2., 2., 2., 1.); return; }
   vec3 N = normalize(vec3(y - hAt(x + vec2(.25, 0.)), .25, y - hAt(x + vec2(0., .25)))); float w = a.w * 6.2832; vec3 t = normalize(vec3(cos(w), 0., sin(w)) - N * dot(N, vec3(cos(w), 0., sin(w)))), u = cross(N, t), n = normalize(N + (t * (b.y - .5) + u * (b.z - .5)) * 1.1); t = normalize(t - n * dot(n, t)); u = cross(n, t);
   // two halves folded along the middle rib, bent along the length

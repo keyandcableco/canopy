@@ -11,6 +11,7 @@ import { tight } from '../grow/country.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export { tight };
 export const STORMS = [5, 12, 23];          // the runs there are, by the seed of their river: a robot flew each of them (tools/test-run.mjs --long)
+export const WORLD = 2;                     // counts up whenever these rivers grow differently (2: stone gates, 2026-12-28): a saved run's path is only flown as a ghost on the rivers it was flown on
 export const TUNE = {
   lead: 55, most: 75, wait: 2,             // metres the storm is behind you at the start, and at most; seconds until it comes
   speed: 8, more: 2.5,                     // metres a second it comes at first, and how many more for every kilometre you are out
@@ -28,7 +29,8 @@ export class Run {
   get tune() { return TUNE; }
   at(p) { return this.z0 - p[2]; }                          // metres out
   // the gaps that stand now, nearest first, as the flight measures them: with their frame, for the hoop on the display
-  look() { const { R, f } = this; this.changed = R.changed; if (f.changed !== R.changed) f._list(); this.gaps = f.windows.filter(w => !this.had.has(w.id)); this.aim(); }
+  // A free-style opening (route -1: beside the way, in a ruin) is never due, so it can never be missed; threaded, it counts like any other
+  look() { const { R, f } = this; this.changed = R.changed; if (f.changed !== R.changed) f._list(); this.gaps = f.windows.filter(w => !(w.route < 0) && !this.had.has(w.id)); this.aim(); }
   aim() { this.next = this.gaps[0] || null; this.after = this.gaps[1] || null; }
   done(w) { this.had.add(w.id); const i = this.gaps.findIndex(g => g.id === w.id); if (i >= 0) this.gaps.splice(i, 1); this.aim(); }
 
@@ -47,10 +49,10 @@ export class Run {
     if (this.lead <= 0) this.finish('storm');
   }
   finish(why) { const best = !this.best || this.dist > this.best.dist; this.over = { why, dist: this.dist, secs: this.t, passed: this.passed, touched: this.touched, missed: this.missed, best, was: this.best ? this.best.dist : 0 }; this.f.stay = true; if (why === 'storm') { this.snow = 1; this.f.crash('range'); this.f.stay = true; } this.on.over?.(this.over); }
-  // what is kept of a run, small enough for the browser's drawer: the path as steps in centimetres
-  keep() { const P = this.path, o = []; for (let i = 0; i < P.length; i++) o.push(i < 3 ? P[i] : P[i] - P[i - 3]); return { dist: +this.dist.toFixed(1), secs: +this.t.toFixed(1), path: o }; }
-  // where the best run was at this moment, into o. False once it had ended
-  ghost(o, t = this.t) { const b = this.best; if (!b) return false; let P = LINES.get(b); if (!P) LINES.set(b, P = unroll(b.path)); const i = t / TUNE.tick, j = Math.floor(i), k = i - j; if (j < 0 || (j + 1) * 3 + 2 >= P.length) return false; for (let a = 0; a < 3; a++) o[a] = P[j * 3 + a] + (P[j * 3 + 3 + a] - P[j * 3 + a]) * k; return true; }
+  // what is kept of a run, small enough for the browser's drawer: the path as steps in centimetres. v: which rivers it was flown on (WORLD)
+  keep() { const P = this.path, o = []; for (let i = 0; i < P.length; i++) o.push(i < 3 ? P[i] : P[i] - P[i - 3]); return { v: WORLD, dist: +this.dist.toFixed(1), secs: +this.t.toFixed(1), path: o }; }
+  // where the best run was at this moment, into o. False once it had ended; and for a best of rivers that are no more: its distance still stands, its path would go through stone
+  ghost(o, t = this.t) { const b = this.best; if (!b || b.v !== WORLD) return false; let P = LINES.get(b); if (!P) LINES.set(b, P = unroll(b.path)); const i = t / TUNE.tick, j = Math.floor(i), k = i - j; if (j < 0 || (j + 1) * 3 + 2 >= P.length) return false; for (let a = 0; a < 3; a++) o[a] = P[j * 3 + a] + (P[j * 3 + 3 + a] - P[j * 3 + a]) * k; return true; }
 }
 const LINES = new WeakMap();          // the paths unrolled. Beside the saved run, not in it: what hangs on it is written to the browser's drawer with it
 const G = [0, 0, 0], unroll = l => { const P = new Float32Array(l.length), s = [0, 0, 0]; for (let i = 0; i < l.length; i++) P[i] = (s[i % 3] += l[i]) / 100; return P; };

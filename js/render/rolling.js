@@ -3,7 +3,7 @@
 // its height texture, and everything dissolves before the drawing distance instead of stopping there.
 import { Forest, MAXD, MD } from './forest.js';
 import { FRAME, TOOLS } from './glsl.js';
-import { gridVS, barkFS, groundFS, solidFS, OUT } from './forest-glsl.js';
+import { plantVS, plantFS, gridVS, barkFS, groundFS, solidFS, litterVS, litterFS, OUT } from './forest-glsl.js';
 import { ROW } from './pack.js';
 
 export const LONG = 60, SLOTS = 10;      // metres of river in a piece; how many can be on the card
@@ -15,9 +15,22 @@ export class Rolling extends Forest {
   constructor(g, uDraw) {
     super(g, 0, { uDraw, all: { RIVER: 1, SLOTS, PLANTS, ROWS }, more: { plant: { FADE: 1 } } }); const G = FRAME + TOOLS + OUT;
     this.pBarkFar = this.make('bark far', FRAME + gridVS, G + barkFS, { FADE: 1 }, MD); this.pGroundFar = this.make('ground far', FRAME + gridVS, G + groundFS, { GROUND: 1, FADE: 1 }, MD); this.pGroundS = this.make('ground shadow', FRAME + gridVS, solidFS, { SHADOW: 1, GROUND: 1 }, MD);
+    // what people built stands in the jungle too (temples, bridges): cells of masonry (layers from 6) have programs of their own, so no pixel of wood pays for stone
+    this.pStone = this.make('stone', FRAME + gridVS, G + barkFS, { STONE: 1 }, MD); this.pStoneFar = this.make('stone far', FRAME + gridVS, G + barkFS, { STONE: 1, FADE: 1 }, MD); this.ends = new Int32Array(4);
+    this.f = {}; this.cold = false; this.try = null; this.sky = null;      // winter (frost()): the same programs once more, with snow; whether they are worn; the one that is being tried out; the volume of open sky, which they read
     this.drawsF = new Float32Array(this.draws.buffer); this.at = new Float32Array(SLOTS * 4); this.near = new Float32Array(12); this.order = new Uint32Array(SLOTS << 12); this.key = new Float32Array(SLOTS << 12); this.D = new Float64Array(5); this.spare = new Uint32Array(1 << 18);
     this.slots = Array.from({ length: SLOTS }, (_, i) => ({ i, k: 0, piece: null, live: false, x: 0, z: 0, rx: 0, rz: 0, step: 0, done: 0, raw: null, bark: null, ground: null, plants: null })); this.wait = []; this.o = [0, 0]; this.density = 1; this.sent = 0; this.total = 0; this.landed = () => {};      // sunroll.js wants to know when a piece stands
   }
+
+  // ---- winter. Up the river snow comes and goes with the climate (SNOWLINE in glsl.js): a second set of the programs, in which every pixel asks how cold it is where it lies. The plain set is drawn while no piece
+  // that stands is cold, so the jungle costs what it always did; where it is not cold the frosty one draws the same picture, so nobody sees the change. The stage makes them when snow comes near, one a frame:
+  // frost() lists those still to make as [name, make]
+  frost() {
+    const G = FRAME + TOOLS + OUT, V = FRAME + gridVS, W = { SNOW: 1, SNOWLINE: 1 }, one = (k, name, vs, fs, d, ext = MD) => [k, () => this.f[k] = this.make(name, vs, fs, { ...d, ...W }, ext)];
+    return [one('pGround', 'ground frost', V, G + groundFS, { GROUND: 1 }), one('pBark', 'bark frost', V, G + barkFS, {}), one('pPlant', 'plant frost', FRAME + plantVS, G + plantFS, { FADE: 1 }), one('pGroundFar', 'ground far frost', V, G + groundFS, { GROUND: 1, FADE: 1 }), one('pBarkFar', 'bark far frost', V, G + barkFS, { FADE: 1 }),
+      one('pStone', 'stone frost', V, G + barkFS, { STONE: 1 }), one('pStoneFar', 'stone far frost', V, G + barkFS, { STONE: 1, FADE: 1 }), one('pLitter', 'litter frost', FRAME + litterVS, G + litterFS, {}, '')].filter(([k]) => !this.f[k]);
+  }
+  prog(k) { return (this.cold || this.try === k) && this.f[k] || this[k]; }      // the program to draw with now
 
   // ---- once: room for all of it
   begin() {
@@ -31,7 +44,7 @@ export class Rolling extends Forest {
     this.bytes = SLOTS * (VERTS * 28 + INDEX * 4 + PLANTS * 48 + WIDE * 128 * 8) + idx.byteLength;
   }
   close() {
-    const { g, gl } = this; if (!this.vb) return; for (const S of this.slots) this.clear(S); this.wait.length = 0; gl.deleteVertexArray(this.barkVao); gl.deleteVertexArray(this.groundVao); for (const b of [this.vb, this.ib, this.gb]) gl.deleteBuffer(b); g.drop(this.items, this.hT, this.mT, ...this.lists.splice(3)); this.vb = this.P = null; this.bytes = 0;
+    const { g, gl } = this; if (!this.vb) return; for (const S of this.slots) this.clear(S); this.wait.length = 0; gl.deleteVertexArray(this.barkVao); gl.deleteVertexArray(this.groundVao); for (const b of [this.vb, this.ib, this.gb]) gl.deleteBuffer(b); g.drop(this.items, this.hT, this.mT, ...this.lists.splice(3)); this.vb = this.P = null; this.bytes = 0; this.cold = false; this.try = null;      // (no piece stands, so none is cold)
   }
 
   // ---- pieces come and go
@@ -95,21 +108,22 @@ export class Rolling extends Forest {
     this.deal();
   }
   entry(k, S, set, c, coarse) { const { draws, drawsF, counts, offs } = this, q = k * 4; counts[k] = coarse ? set.count2[c] : set.count[c]; offs[k] = coarse ? set.off2[c] : set.off[c]; draws[q] = set.tag[c]; draws[q + 1] = 0; drawsF[q + 2] = S.rx; drawsF[q + 3] = S.rz; this.tris += counts[k] / 3; }
-  // bark or ground: the cells found, the far ones with the shader that can dissolve
-  walls(what, eye, reach, coarse2, near, far, vao) {
-    const n = Math.min(this.look(what, eye, reach), MAXD), { gl, g, order, key, slots } = this, e = reach - FADING, e2 = e * e; let m = 0; for (let i = 0; i < n; i++) { const S = slots[order[i] >> 12]; this.entry(i, S, S[what], order[i] & 4095, key[i] > coarse2); if (key[i] < e2) m = i + 1; }
-    this.nDraw = n; this.sendDraws(); gl.bindVertexArray(vao); if (m) { g.use(near); this.surfaces(); this.some(0, m); } if (n > m) { g.use(far); this.surfaces(); this.some(m, n); }
+  // bark or ground: the cells found, in four helpings, each near to far: near ones, near ones of stone (bark only: nearS, farS), then the far ones of both, with the shaders that can dissolve
+  walls(what, eye, reach, coarse2, vao, near, far, nearS = null, farS = null) {
+    const n = Math.min(this.look(what, eye, reach), MAXD), { gl, g, order, key, slots, ends } = this, e = reach - FADING, e2 = e * e, sky = this.sky; let k = 0;
+    for (let h = 0; h < 4; h++) { if (nearS || !(h & 1)) for (let i = 0; i < n; i++) { const S = slots[order[i] >> 12], c = order[i] & 4095, set = S[what]; if ((key[i] < e2 ? 0 : 2) + (nearS && set.tag[c] >= 6 ? 1 : 0) === h) this.entry(k++, S, set, c, key[i] > coarse2); } ends[h] = k; }
+    this.nDraw = n; this.sendDraws(); gl.bindVertexArray(vao); for (let h = 0, a = 0; h < 4; a = ends[h++]) if (ends[h] > a) { g.use(h === 0 ? near : h === 1 ? nearS : h === 2 ? far : farS); this.surfaces(); if (sky) g.tex('tSky', sky); this.some(a, ends[h]); }
   }
   some(a, b) { const { g, gl } = this; g.i1('uFirst', a); g.tex('tH', this.hT); g.tex('tMix', this.mT); g.multi.multiDrawElementsWEBGL(gl.TRIANGLES, this.counts, a, gl.UNSIGNED_INT, this.offs, a, b - a); }
-  plants(prog, list) { const { g, gl, at } = this; for (let i = 0; i < SLOTS; i++) { at[i * 4] = this.slots[i].rx; at[i * 4 + 1] = this.slots[i].rz; } g.use(prog); g.i1('uFirst', 0); gl.uniform4fv(g.P.u.uSlot, at); g.tex('tItem', this.items); g.tex('tList', list); g.tex('tPlant', this.A.plant); g.tex('tPlantN', this.A.plantN); gl.bindVertexArray(this.A.vao); }
+  plants(prog, list) { const { g, gl, at } = this; for (let i = 0; i < SLOTS; i++) { at[i * 4] = this.slots[i].rx; at[i * 4 + 1] = this.slots[i].rz; } g.use(prog); g.i1('uFirst', 0); gl.uniform4fv(g.P.u.uSlot, at); g.tex('tItem', this.items); g.tex('tList', list); g.tex('tPlant', this.A.plant); g.tex('tPlantN', this.A.plantN); g.tex('tNoise', this.A.noise); if (this.sky) g.tex('tSky', this.sky); gl.bindVertexArray(this.A.vao); }
 
   draw(eye, vp, reach, clock) {
     const { g, gl, A } = this; this.tris = this.calls = 0; this.frustum(vp); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-    clock.mark('bark'); this.walls('bark', eye, reach, 1e9, this.pBark, this.pBarkFar, this.barkVao);
-    clock.mark('plants'); this.chooseHere(eye, reach); this.sendDraws(); this.plants(this.pPlant, this.sendList(this.nPlants)); this.multiI(this.nDraw);
+    clock.mark('bark'); this.walls('bark', eye, reach, 1e9, this.barkVao, this.prog('pBark'), this.prog('pBarkFar'), this.prog('pStone'), this.prog('pStoneFar'));
+    clock.mark('plants'); this.chooseHere(eye, reach); this.sendDraws(); this.plants(this.prog('pPlant'), this.sendList(this.nPlants)); this.multiI(this.nDraw);
     if (this.litter) { clock.mark('litter'); const N = this.near, k = Math.floor(-(eye[2] + this.o[1]) / LONG); for (let i = 0; i < 3; i++) { const S = this.find(k + i - 1), on = S && S.live; N[i * 4] = on ? S.rx : 0; N[i * 4 + 1] = -(k + i) * LONG - this.o[1]; N[i * 4 + 2] = on ? S.i : -1; N[i * 4 + 3] = on ? S.piece.ground.n : 1; }
-      g.use(this.pLitter); gl.uniform4fv(g.P.u.uNear, N); g.tex('tH', this.hT); g.tex('tMix', this.mT); g.tex('tNoise', A.noise); gl.bindVertexArray(this.empty); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, 84 * 84 * this.litter); }
-    clock.mark('ground'); this.walls('ground', eye, Math.min(reach, 140), 55 * 55, this.pGround, this.pGroundFar, this.groundVao);
+      g.use(this.prog('pLitter')); gl.uniform4fv(g.P.u.uNear, N); g.tex('tH', this.hT); g.tex('tMix', this.mT); g.tex('tNoise', A.noise); gl.bindVertexArray(this.empty); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, 84 * 84 * this.litter); }
+    clock.mark('ground'); this.walls('ground', eye, Math.min(reach, 140), 55 * 55, this.groundVao, this.prog('pGround'), this.prog('pGroundFar'));
     if (this.fall) { g.use(this.pFall); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, this.fall * 6); }
     gl.bindVertexArray(null);
   }

@@ -48,8 +48,8 @@ in vec2 vUV; uniform sampler2D tAlb, tNrm, tDepth, tAO, tAir, tPrev, tNoise; out
 ${SKY}
 #ifdef HIGH
 // a crown far off (far.js): the terms of lit(), but how much sun and sky it gets is handed in
-vec3 farLit(vec3 p, vec3 n, vec3 v, vec3 alb, float ao, float vis, float d) {
-  vis *= mix(1., cloudShade(p.xz), smoothstep(160., 700., d)); float nl = dot(n, uSun.xyz); vec3 thru = pow(alb, vec3(.72)) * vec3(1.05, 1., .32) * .67; Sky s; s.open = mix(.35, 1., ao); s.dir = vec3(0., 1., 0.); s.bounce = uSunE.rgb * vec3(.105, .088, .034) * vis;
+vec3 farLit(vec3 p, vec3 n, vec3 v, vec3 alb, float ao, float vis, float d, float tr) {      // (tr: leaves let light through, a crown under snow does not)
+  vis *= mix(1., cloudShade(p.xz), smoothstep(160., 700., d)); float nl = dot(n, uSun.xyz); vec3 thru = pow(alb, vec3(.72)) * mix(vec3(1.05, 1., .32), vec3(.90, .97, 1.04), WINTER) * (tr > .5 ? .67 : tr); Sky s; s.open = mix(.35, 1., ao); s.dir = vec3(0., 1., 0.); s.bounce = uSunE.rgb * mix(vec3(.105, .088, .034), vec3(.25, .28, .33), WINTER) * vis;
   return uSunE.rgb * vis * (alb * max(nl, 0.) * .77 + thru * (max(-nl, 0.) * .9 + .10)) + ambient(s, n, ao) * alb * .8 + ambient(s, -n, ao) * thru * .55 + uSkyE.rgb * .018 * ao;
 }
 #endif
@@ -60,7 +60,7 @@ vec3 air(vec2 uv, float z) {      // the marched mist, read with regard to depth
 vec3 surface(ivec2 px, vec3 p, vec2 uv, float jit) {
   vec4 a = texelFetch(tAlb, px, 0), m = texelFetch(tNrm, px, 0); vec3 v = uCam.xyz - p; float d = length(v);
 #ifdef HIGH
-  if (m.z < .11) return farLit(p, octD(m.xy), v / d, a.rgb * a.rgb, a.a, m.z * 10., d);
+  if (m.z < .11) return farLit(p, octD(m.xy), v / d, a.rgb * a.rgb, a.a, m.z * 10., d, m.a);
 #endif
   int taps = uMisc.w < .5 ? 3 : d < 14. ? 9 : d < 40. ? 6 : 3;
   float ao = a.a * textureLod(tAO, uv * uUV.xy, 0.).r; return lit(p, octD(m.xy), v / d, a.rgb * a.rgb, ao, m.z, m.a, 0., jit, taps);
@@ -77,13 +77,17 @@ vec4 mirror(vec3 w, vec3 r, float jit) {
 // winter: the stream is ice. Dark and clear where the wind keeps it swept, the bed dimly through it and white cracks in it; frosted and snowed over in long patches and all along the banks
 vec3 ice(vec3 w, vec3 p, vec2 uv, float jit) {
   vec3 v = normalize(uCam.xyz - w), q = fold(w); float deep = w.y - p.y, dist = distance(w, uCam.xyz); vec2 x = w.xz; float px = log2(dist * uMisc.y * uRes.w * 512. / max(v.y, .12));      // (the noise's level by hand, here and below: a look that leaves the level to the card is worked out for every pixel of the picture, ice or not)
-  vec4 a = textureLod(tNoise, x * per(.043), px - 4.5), b = textureLod(tNoise, x * per(.31) + .37, px - 1.7), e = textureLod(tNoise, x * per(2.3), px + 1.2);
-  float frost = smoothstep(.40, .60, a.r * .62 + b.g * .30 + e.b * .12 + smoothstep(.50, .0, deep) * .55 + smoothstep(.16, .05, deep)), thin = smoothstep(34., 5., dist) * (1. - frost);
+  // The noise is a tile of few cells that comes round again: laid fine over flat ice and seen low, its lattice was corduroy across the river. So every look fades to grey before a pixel is as wide as its cells,
+  // the grain is two looks of unlike size, and where the wind swept is said by two slow ones, so that no patch has a twin 23 m on
+  vec4 a = mix(vec4(.5), textureLod(tNoise, x * per(.043), px - 4.5), smoothstep(4.5, 2.5, px - 4.5)), b = mix(vec4(.5), textureLod(tNoise, x * per(.31) + .37, px - 1.7), smoothstep(4., 2., px - 1.7));
+  vec4 e = .5 + (textureLod(tNoise, x * per(2.3), px + 1.2) + textureLod(tNoise, x.yx * per(1.37) + .21, px + .45) - 1.) * .7 * smoothstep(3.6, 1.6, px + 1.2); float slow = textureLod(tNoise, x.yx * per(.0117) + .61, max(px - 6.4, 0.)).g;
+  // snow lies on nearly all of it; a few patches are swept, with soft edges, and a dusting stays on those too
+  float frost = mix(.05, 1., smoothstep(.36, .56, a.r * .46 + slow * .30 + b.g * .16 + e.b * .08 + smoothstep(.50, .0, deep) * .55 + smoothstep(.16, .05, deep))), thin = smoothstep(34., 5., dist) * (1. - frost);
   // cracks run straight a long way, bend a little and stop: lines across the stream in two directions, each drawn only where a slow noise lets it
   float k1 = abs(fract(dot(x, vec2(.83, .56)) * .23 + a.b * 1.1) - .5), k2 = abs(fract(dot(x, vec2(-.42, .91)) * .31 + a.a * .9) - .5), wide = .0010 + exp2(px) * .0005;
   float crack = (smoothstep(wide, 0., k1) * smoothstep(.44, .52, b.b) + .7 * smoothstep(wide, 0., k2) * smoothstep(.50, .58, b.a)) * thin, bub = smoothstep(.72, .9, e.g * .6 + b.b * .5) * thin * .35;
-  vec3 n = normalize(vec3((b.r - .5) * .05 + (e.r - .5) * mix(.035, .30, frost), 1., (b.g - .5) * .05 + (e.a - .5) * mix(.035, .30, frost))), under = surface(ivec2(gl_FragCoord.xy), p, uv, jit), tint = exp(-deep / max(v.y, .3) * vec3(2.6, 1.5, 1.2));
-  vec3 alb = mix(vec3(.016, .026, .030) + vec3(.55, .62, .66) * min(1., crack + bub), vec3(.84, .87, .91) * (.86 + .2 * e.g), frost); float rough = mix(.13 + .5 * min(1., crack + bub), .82, frost);
+  vec3 n = normalize(vec3((b.r - .5) * .05 + (e.r - .5) * mix(.035, .22, frost), 1., (b.g - .5) * .05 + (e.a - .5) * mix(.035, .22, frost))), under = surface(ivec2(gl_FragCoord.xy), p, uv, jit), tint = exp(-deep / max(v.y, .3) * vec3(2.6, 1.5, 1.2));
+  vec3 alb = mix(vec3(.016, .026, .030) + vec3(.55, .62, .66) * min(1., crack + bub), vec3(.84, .87, .91) * (.96 + .14 * (e.g - .5) + .08 * (b.b - .5)), frost); float rough = mix(.13 + .5 * min(1., crack + bub), .82, frost);
   vec3 c = lit(w, n, v, alb, 1., rough, frost * .34, 0., jit, dist < 14. ? 9 : 6) + under * tint * (1. - frost) * .6; float F = .03 + .97 * pow(1. - max(dot(n, v), 0.), 5.);
   if (frost < .9) { vec3 r = reflect(-v, n); r.y = abs(r.y) + .01; vec4 m = mirror(w, r, jit); c = mix(c, m.rgb, m.a * F * (1. - frost) * .8); }
   return mix(under, c, smoothstep(0., .10, deep + (b.a - .5) * .08));      // the bank's snow runs out onto it
@@ -99,6 +103,12 @@ vec3 water(vec3 w, vec3 p, vec2 uv, float jit) {
 }
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy); float z = texelFetch(tDepth, px, 0).r, jit = ignT(gl_FragCoord.xy); vec3 p = worldAt(vUV, z), eye = uCam.xyz, c;
+#ifdef SNOWLINE
+  gCold = gFrost = uWeather.z; if (z < 1.) { FROST(p, textureLod(tNoise, p.xz * PATCH, 1.).r) }      // the sky is as cold as the eye, the land as cold as it is where it lies
+#define ICY gCold
+#else
+#define ICY WINTER
+#endif
 #ifdef HIGH
   if (z >= 1.) {      // the sky; and below the horizon, where between two crowns nothing was drawn: the dim floor of the forest
     vec3 d = normalize(p - eye); if (d.y < 0. && eye.y > 24.) { vec3 q = eye + d * min(6000., eye.y / max(-d.y, .001)); float T = exp(-airDepth(eye, q)) * uFar.z; o = vec4(min(mix(air(vUV, 8000.), uSkyE.rgb * vec3(.030, .040, .022), T), vec3(200.)), 1.); return; }
@@ -106,7 +116,12 @@ void main() {
     o = vec4(min(c * T + air(vUV, 8000.) * (1. - T), vec3(200.)), 1.); return; }
 #endif
   if (z >= 1.) { vec3 d = normalize(p - eye); float T = exp(-airDepth(eye, eye + d * 400.)); vec3 a = air(vUV, 400.); c = skyColour(d) * T * smoothstep(-.02, .06, d.y) + a * (1. - T * smoothstep(-.02, .06, d.y)); o = vec4(c, 1.); return; }
-  if (p.y < uUV.z && eye.y > uUV.z) { vec3 w = mix(eye, p, (eye.y - uUV.z) / (eye.y - p.y)); if (WINTER > .5) c = ice(w, p, vUV, jit); else c = water(w, p, vUV, jit); p = w; } else c = surface(px, p, vUV, jit);
+  if (p.y < uUV.z && eye.y > uUV.z) { vec3 w = mix(eye, p, (eye.y - uUV.z) / (eye.y - p.y)); if (ICY > .5) c = ice(w, p, vUV, jit); else { c = water(w, p, vUV, jit);
+#ifdef SNOWLINE
+      // just before the river freezes over, ice grows out from its banks: over the shallows first, with a ragged edge
+      if (gCold > .35) { float rim = smoothstep(.35, .5, gCold), on = smoothstep(.04, -.04, w.y - p.y + (textureLod(tNoise, w.xz * per(.23), 0.).g - .5) * .3 - rim * rim * 2.6); if (on > 0.) c = mix(c, ice(w, p, vUV, jit), on); }
+#endif
+    } p = w; } else c = surface(px, p, vUV, jit);
   c = mist(c, p, air(vUV, distance(p, eye)));
 #ifdef HIGH
   if (uFar.z < .3 && texelFetch(tNrm, px, 0).z < .11) { vec3 d = normalize(p - eye); float T = exp(-airDepth(eye, eye + d * 400.)) * smoothstep(-.02, .06, d.y); c = mix(skyColour(d) * T + air(vUV, 8000.) * (1. - T), c, uFar.z / .3); }      // the far forest comes out of the mist that was there

@@ -1,7 +1,7 @@
 // Canopy — js/fly/physics.js: one quad as a rigid body with four motors, props and a battery. Pure maths (no three.js, no DOM), tools/test-fly.mjs flies it in Node.
 // It is Sky Sticks' physics, which was checked against published figures (~/sky-sticks/docs/research/quad-specs.md). Added here: leaves are flown through, not
 // bounced off (_touch), and `knock` remembers the hardest hit on something solid until the game has read it (`knockMat`: on what). A world may say what its
-// floor is made of where one touches it (`under(x, z)`: 'snow' or 'ice' in winter); without that it is 'ground'.
+// floor is made of where one touches it (`under(x, z)`: 'snow' or 'ice' in winter, nothing where it is as ever); without that it is 'ground'.
 //
 // Frames: metres, kilograms, seconds, radians. World y is up. The craft's own axes: x right, y up (thrust), z back, so it looks along -z.
 // Angular rates w are in the craft's own axes: +x nose up, +y turn left, +z roll left (right-hand rule).
@@ -206,7 +206,7 @@ export class Quad {
       A2[0] = ry * az - rz * ay; A2[1] = rz * ax - rx * az; A2[2] = rx * ay - ry * ax; qirot(this.q, A2, B3);
       return 1 / m + B3[0] * B3[0] / I[0] + B3[1] * B3[1] / I[1] + B3[2] * B3[2] / I[2];
     };
-    const U = this.world.under, mat = s ? s.mat || 'hard' : U ? U(this.p[0] + rx, this.p[2] + rz) : 'ground', B = BOUNCE[mat] || BOUNCE.hard, e = vn < -0.35 ? Math.min(0.9, B[0] * (this.spec.bounce || 1)) : 0, mu = B[1];
+    const U = this.world.under, mat = s ? s.mat || 'hard' : U && U(this.p[0] + rx, this.p[2] + rz) || 'ground', B = BOUNCE[mat] || BOUNCE.hard, e = vn < -0.35 ? Math.min(0.9, B[0] * (this.spec.bounce || 1)) : 0, mu = B[1];
     const jn = -(1 + e) * vn / inv(n[0], n[1], n[2]);
     this._kick(n[0] * jn, n[1] * jn, n[2] * jn, rx, ry, rz);
     let tx = vx - vn * n[0], ty = vy - vn * n[1], tz = vz - vn * n[2]; const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);

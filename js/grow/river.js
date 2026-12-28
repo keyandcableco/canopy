@@ -1,10 +1,11 @@
 // Canopy — js/grow/river.js: the endless river as the page sees it: the pieces that stand round you, grown by a worker (river-worker.js) while you fly. To the flight and the picture it is a jungle like the one growJungle() returns.
 //   const R = new River({ seed, meshes, surfaces, worker }); R.on = { add(piece), drop(k) }; await R.begin(k, onProgress); then R.follow(p, v) once a frame; R.end()          (more in DEV.md; worker: false grows in this thread)
 //   run: true is the river of the run before the storm (js/run/run.js): R.rewind() goes back to its start at once
-//   R.spawn { p, yaw }, R.height(x, z), R.waterY, R.top, R.solids, R.windows and R.ways (refilled in place, R.changed counts up), R.way(s), R.mid(z), R.side(x, z), R.pieces: k > piece, R.ready(z)
+//   R.spawn { p, yaw }, R.height(x, z), R.waterY, R.top, R.solids, R.windows and R.ways (refilled in place, R.changed counts up), R.way(s), R.mid(z), R.side(x, z), R.pieces: k > piece, R.ready(z), R.cold(z), R.under(x, z)
 import { SEED } from '../const.js';
 import { Country, L, REACH, over, pieceOf } from './country.js';
 import { STEP } from './land.js';
+import { iced } from './climate.js';
 import { Patches } from '../fly/patches.js';
 
 const AHEAD = 4, BEHIND = 3;                 // pieces that stand before and behind the one you are in
@@ -18,7 +19,7 @@ export { L, REACH };
 
 export class River {
   constructor({ seed = SEED, meshes = null, surfaces = null, run = false, worker = typeof Worker !== 'undefined' } = {}) {
-    this.seed = seed; this.C = new Country(seed, { run }); this.first = run ? new Map() : null; this.pieces = new Map(); this.on = {}; this.waterY = 0; this.top = run ? LOW : TOP; this.windows = []; this.ways = [[], []]; this.changed = 0; this.solids = new Patches(this.height); this.spawn = { p: [0, 0, 0], yaw: 0 };
+    this.seed = seed; this.C = new Country(seed, { run }); this.first = run ? new Map() : null; this.pieces = new Map(); this.on = {}; this.waterY = 0; this.top = run ? LOW : TOP; this.windows = []; this.ways = [[], []]; this.changed = 0; this.solids = new Patches(run ? this.height : (x, z) => { const h = this.height(x, z); return h < 0 && iced(-z) ? 0 : h; }) /* (where the water is ice one can land on it) */; this.spawn = { p: [0, 0, 0], yaw: 0 };
     this.ks = []; this.k = 0; this.dir = 1; this.best = 0; this.asked = this.came = this.wait = null; this.bad = new Set(); this.busy = true; this.hk = null; this.hg = null; this.start = { seed, meshes, surfaces, run }; this.tries = 0; this.rest = REST; this.idle = 0;
     if (worker) this.hire();
   }
@@ -28,6 +29,10 @@ export class River {
   side(x, z) { return this.C.side(x, z); }
   ready(z) { return this.pieces.has(pieceOf(z)); }
   way(s) { return this.ways[s]; }
+  cold(z) { return this.C.cold(z); }          // 0 jungle .. 1 winter (climate.js); never cold in the run before the storm
+  // what the ground is where it is frozen: 'ice' over the water, 'snow' on land; undefined where it is as ever. No crash into water on ice: one can land on it
+  // This and the ground of the solids (constructor) change together, by iced() of climate.js alone. R.height stays the bed (DEV.md)
+  under(x, z) { return iced(-z, this.C.run) ? (this.height(x, z) < this.waterY ? 'ice' : 'snow') : undefined; }
 
   // from the grid of the piece that stands there; elsewhere the same points worked out one by one, so there is no step between the two (that is slow: a piece's giants have to be planned first)
   height = (x, z) => {

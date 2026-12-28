@@ -16,7 +16,7 @@ export class Wide {
   back(x, z, u, s) {
     if (u <= 0) return 0; const n = this.C.nz.n2, from = BACK.from[0] + BACK.from[1] * smooth(-0.55, 0.55, n(z / 760, s * 9 + 40)), up = smooth(from * 0.4, from + BACK.over, u), [a, b, c] = BACK.last; if (!up) return 0;
     const wx = x + 90 * n(x / 610 + 5, z / 610), wz = z + 90 * n(x / 610, z / 610 + 9), r = 1 - Math.abs(n(wx / 830 + 3, wz / 1150)) * 1.7, q = 1 - Math.abs(n(wx / 330, wz / 370 + 7)) * 1.8;
-    return up * (BACK.tall * r * r * (r > 0 ? 1 : 0) + 38 * q * (0.35 + 0.65 * up) + 13 * n(x / 105, z / 105 + 3)) + c * smooth(a, b, u) * (0.7 + 0.6 * n(x / 2100, z / 2100 + 2));
+    return (up * (BACK.tall * r * r * (r > 0 ? 1 : 0) + 38 * q * (0.35 + 0.65 * up) + 13 * n(x / 105, z / 105 + 3)) + c * smooth(a, b, u) * (0.7 + 0.6 * n(x / 2100, z / 2100 + 2))) * (1 + 0.35 * this.C.cold(z));          // (in the cold the land has risen: the ridges stand a third higher)
   }
   land(x, z, M = this.mood(z)) { const C = this.C, d = Math.abs(x - M.mid); return C.open(x, z, d, M) + (M.gorge ? C.rock(x, z, Math.abs(x - M.bow), 1.8 * M.stream, M) : 0) + this.back(x, z, d - WIDE, x > M.mid ? 1 : 0); }
 
@@ -31,5 +31,7 @@ export class Wide {
       for (let b = j - 2; ok && b <= j + 2; b++) for (let a = i - 2; a <= i + 2; a++) { if (a === i && b === j) continue; const q = get(a, b); if (q.p > c.p && (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < GAP * GAP * (0.6 + 0.5 * c.a)) { ok = false; break; } } if (ok) out.push(c.x, this.land(c.x, c.z, M) + 34 + 6 * c.b * c.b, c.z, 9.5 + 5.5 * c.a, 1); }
     return out;
   }
+  // one for each of crowns(k): 1 where a fir or a pine stands (the rule of country.js cone(), for the lattice beyond WIDE too)
+  cones(k) { const c = this.crowns(k), o = new Uint8Array(c.length / 5); for (let i = 0; i < o.length; i++) o[i] = (c[i * 5 + 4] || !this.C.near(c[i * 5], c[i * 5 + 2])) && this.C.cone(c[i * 5], c[i * 5 + 2]) ? 1 : 0; /* (the giants by the ways stay leaf trees) */ return o; }
   alone(G, c, i, j) { const m = Math.ceil(c.gap / G.cell); for (let b = j - m; b <= j + m; b++) for (let a = i - m; a <= i + m; a++) { const q = this.C.cand(G, a, b); if (q !== c && q.t && q.pri > c.pri && (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < c.gap * c.gap) return false; } return true; }
 }

@@ -23,7 +23,8 @@ const A = [0, 0, 0], B = [0, 0, 0], N = [0, 1, 0], D = [0, 0, 0], NEAR = [], M4 
 
 export class FightFx {
   constructor(stage, jungle) {
-    this.stage = stage; this.J = jungle; this.real = !!stage.sparks; this.F = null; this.t = 0; this.ft = 0; this.eye = [0, 0, 0]; this.eyeV = [0, 0, 0]; this.eye0 = null; this.few = 1;
+    this.stage = stage; this.J = jungle; this.O = [0, 0]; this.real = !!stage.sparks;      // J: the world that stands (js/game.js says; a river too). O: up the river, where places are those the stage is given, its origin: what asks the world adds it again
+    this.F = null; this.t = 0; this.ft = 0; this.eye = [0, 0, 0]; this.eyeV = [0, 0, 0]; this.eye0 = null; this.few = 1;
     this.rival = new Rival(stage); this.P = new Float32Array(340 * PS); this.pn = 0; this.ord = new Uint16Array(340); this.key = new Float32Array(340); this.free = new Uint16Array(340); for (let i = 0; i < 340; i++) this.free[i] = 339 - i; this.nf = 340;      // puffs: slots, the live ones in order from far to near
     this.B = new Float32Array(620 * BS); this.bn = 0;      // bits: the live ones packed at the front
     this.lamps = Array.from({ length: 10 }, () => ({ on: false, p: [0, 0, 0], c: [0, 0, 0], i: 0, j: 0, reach: 0, wide: 0, t: 0, a: 0.05, b: 0.2 })); this.fires = Array.from({ length: 3 }, () => ({ p: [0, 0, 0], t: 0, e: 0 })); this.muz = [{ e: 0, s: [0, 0], seed: 0 }, { e: 0, s: [0, 0], seed: 0 }];
@@ -54,6 +55,8 @@ export class FightFx {
     const J = this.J, S = J.solids, h = J.height(p[0], p[2]), w = J.winter; if (w && h < J.waterY && p[1] - J.waterY < 0.14) { N[0] = N[2] = 0; N[1] = 1; return 'ice'; } if (p[1] - h < 0.14) { const e = 0.3; N[0] = h - J.height(p[0] + e, p[2]); N[1] = e; N[2] = h - J.height(p[0], p[2] + e); const l = Math.hypot(N[0], N[1], N[2]); for (let i = 0; i < 3; i++) N[i] /= l; return w ? 'snow' : 'ground'; }
     S.near(p[0], p[1], p[2], 0.15, NEAR); let best = 0, soft = false, stone = false; for (const s of NEAR) { if (s.off) continue; if (s.mat === 'leaf') { soft = true; continue; } const k = Solids.push(s, p[0], p[1], p[2], 0.12, A); if (k > best) { best = k; stone = s.mat === 'stone'; N[0] = A[0]; N[1] = A[1]; N[2] = A[2]; } } if (!best) for (let i = 0; i < 3; i++) N[i] = -d[i]; return stone ? 'stone' : soft ? 'leafy' : 'wood';
   }
+  // a knock of your own outside a fight, where the river's stone, snow or ice was touched: grit and grey dust, or white. p: where, n: away from what was hit, v: m/s. On wood and earth nothing, as ever
+  knock(p, n, v, mat) { if (!this.real || v < 1.5) return; const stone = mat === 'stone'; this.few = this.stage.quality === 'low' ? 0.5 : 1; this.chips(p, n, Math.min(9, v), 2.5, stone ? GRIT : SNOW, 0.012); if (v > 3) this.puff(p[0], p[1], p[2], n[0] * 0.6, n[1] * 0.6, n[2] * 0.6, 1.4, 0.10, 0.55, 0.4, 0, 0, stone ? ASH : SNOW, HOT, 2, 0.05); }
   // is there masonry within r of p (a burst throws stone instead of splinters)
   stony(p, r) { this.J.solids.near(p[0], p[1], p[2], r, NEAR); for (const s of NEAR) if (s.mat === 'stone' && !s.off && Solids.push(s, p[0], p[1], p[2], r, A) > 0) return true; return false; }
 
@@ -196,7 +199,7 @@ export class FightFx {
   moveBits(d) {
     const b = this.B, K = this.stage.sparks, J = this.J, E = this.eyeV, shut = 1 / 60; for (let i = this.bn - 1; i >= 0; i--) {
       const o = i * BS; let age = b[o + 6] += d; const life = b[o + 7]; if (age >= life) { const l = --this.bn * BS; if (l !== o) b.copyWithin(o, l, l + BS); continue; }
-      const kind = b[o + 9], k = Math.exp(-b[o + 13] * d), t = age / life; if (d > 0) { b[o + 3] *= k; b[o + 4] = b[o + 4] * k - 9.81 * b[o + 14] * d; b[o + 5] *= k; b[o] += b[o + 3] * d; b[o + 1] += b[o + 4] * d; b[o + 2] += b[o + 5] * d; if (b[o + 14] > 0 && b[o + 4] < 0) { const h = Math.max(J.height(b[o], b[o + 2]), J.waterY) + 0.01; if (b[o + 1] < h) { b[o + 1] = h; b[o + 4] *= -b[o + 15]; b[o + 3] *= 0.6; b[o + 5] *= 0.6; if (kind === BIT.chip && Math.abs(b[o + 4]) < 0.4) { b[o + 3] = b[o + 4] = b[o + 5] = b[o + 14] = b[o + 17] = 0; } } } b[o + 16] += b[o + 17] * d; }
+      const kind = b[o + 9], k = Math.exp(-b[o + 13] * d), t = age / life; if (d > 0) { b[o + 3] *= k; b[o + 4] = b[o + 4] * k - 9.81 * b[o + 14] * d; b[o + 5] *= k; b[o] += b[o + 3] * d; b[o + 1] += b[o + 4] * d; b[o + 2] += b[o + 5] * d; if (b[o + 14] > 0 && b[o + 4] < 0) { const h = Math.max(J.height(b[o] + this.O[0], b[o + 2] + this.O[1]), J.waterY) + 0.01; if (b[o + 1] < h) { b[o + 1] = h; b[o + 4] *= -b[o + 15]; b[o + 3] *= 0.6; b[o + 5] *= 0.6; if (kind === BIT.chip && Math.abs(b[o + 4]) < 0.4) { b[o + 3] = b[o + 4] = b[o + 5] = b[o + 14] = b[o + 17] = 0; } } } b[o + 16] += b[o + 17] * d; }
       const x = b[o], y = b[o + 1], z = b[o + 2], s = b[o + 8]; if (kind === BIT.glow) { const f = (1 - t) * (1 - t); K.bit(x, y, z, s * (0.7 + 0.3 * t), x, y, z, BIT.glow, b[o + 10] * f, b[o + 11] * f, b[o + 12] * f, 0); continue; }
       if (kind === BIT.chip) { const a = b[o + 16], q = b[o + 18] * 6, l = s * 1.6, c = Math.cos(a), f = Math.min(1, (1 - t) * 4) * 0.95, g = 0.65 + 0.35 * Math.abs(Math.sin(a * 0.7 + q)); K.bit(x, y, z, s * 0.42 * g, x + Math.sin(a) * Math.cos(q) * l, y + c * l * 0.6, z + Math.sin(a) * Math.sin(q) * l, BIT.chip, b[o + 10] * g, b[o + 11] * g, b[o + 12] * g, f); continue; }
       // hot: cools from its colour towards red; drawn as long as the camera's shutter would see it

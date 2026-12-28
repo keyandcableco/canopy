@@ -4,7 +4,7 @@
 //   wind, leaves, video noise ─────────────────────────────────────────────────────────────────────────────────────────┤
 //   knocks, the tick of a window ──────────────────────────────────────────────────────────────────────────────────────┼─ limiter ─ soft clip (never above 0.9) ─ volume
 //   the jungle: insects round you, birds and frogs somewhere, drips, the stream where it is; with a shared forest echo ┘
-//   in winter (`winter`, 0..1) instead of most of that: wind in bare crowns with soft gusts, a rare bird far off, the stream a trickle under its ice
+//   in winter (`winter`, 0..1: 1 in the winter wood, by the place up the river, where it comes in and goes over 1.4 km) instead of most of that: wind in bare crowns with soft gusts, a rare bird far off, the stream a trickle under its ice
 //   before the limiter sits the ear, which a burst close by can dull for a second; warnings and the like (`top`) go in after both, so nothing dulls them or pushes them down
 //
 // The insects, the stream and each bird's call are worked out once, sample by sample, when the game loads (about a tenth of a second), so they cost next to nothing in flight.
@@ -111,7 +111,7 @@ export class Sound {
   at(p, x, y, z) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; }
   // into another world, in another craft: where its water is, and how much deeper and softer its motors are than the five-inch's (js/fly/craft-spec.js)
   enter(J, craft = null) { this.J = J; this.deep = craft ? craft.deep : 1; this.loud = craft ? craft.loud : 1; this.wet.d = 1e9; if (!J.mid && this.mapOf !== J) { this.mapOf = J; this._waterMap(); } if (J.winter && !this.gale) this._gale(); }
-  // the winter wind's own voice: a narrow rush that climbs as a gust comes. Made the first time a winter world is entered, so the jungle does not carry it
+  // the winter wind's own voice: a narrow rush that climbs as a gust comes. Made the first time a winter world is entered, or the first time it is at all cold up the river (frame), so the jungle does not carry it
   _gale() { this.galeF = this.F('bandpass', 420, 1.6, this.gale = this.G(0, this.world)); const s = this.c.createStereoPanner(); s.pan.value = -0.25; s.connect(this.galeF); this.run(this.pink, s, 0.83); }
   // the river goes on for ever, so there is no map of it: a few places round you are looked at in every frame, near ones more often, and the nearest wet one is kept until a nearer one is found. Only where the river stands: elsewhere its height takes long to work out
   _look(p) { const J = this.J, w = this.wet, dry = J.waterY - 0.03; w.d = J.ready(w.z) && J.height(w.x, w.z) < dry ? Math.hypot(w.x - p[0], w.z - p[2]) : 1e9; for (let i = 0; i < 3; i++) { const k = (w.n = (w.n + 1) % 90) / 90, r = 1 + 60 * k * Math.sqrt(k), a = w.n * 2.39996, x = p[0] + Math.cos(a) * r, z = p[2] + Math.sin(a) * r; if (r < w.d - 0.5 && J.ready(z) && J.side(x, z) < 50 && J.height(x, z) < dry) { w.x = x; w.z = z; w.d = r; } } }
@@ -144,15 +144,15 @@ export class Sound {
     if (l.positionX) { l.positionX.value = p[0]; l.positionY.value = p[1]; l.positionZ.value = p[2]; l.forwardX.value = -s; l.forwardY.value = 0; l.forwardZ.value = -c; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; } else { l.setPosition(p[0], p[1], p[2]); l.setOrientation(-s, 0, -c, 0, 1, 0); }
     // the weather and the night (js/game.js sets them): cicadas by day, crickets and frogs by night, and hardly anyone in the rain. In winter no insect at all, no drip, the stream nearly
     // silent under its ice; instead the wind, which comes and goes in gusts a quarter of a minute long (gust: 0..1)
-    const { rain, night, winter } = this, gust = winter ? 0.5 + 0.5 * Math.sin(this.t * 0.37) * Math.sin(this.t * 0.113 + 1) : 0; go(this.rainG.gain, 1.5 * rain, 0.6); for (const e of this.round) go(e.g, e.vol * (e.up < 0 ? 1 + 0.9 * night : 1 - 0.9 * night) * (1 - 0.8 * rain) * (1 - winter), 0.6);
+    const { rain, night, winter } = this; if (winter > 0 && !this.gale) this._gale(); const gust = winter ? 0.5 + 0.5 * Math.sin(this.t * 0.37) * Math.sin(this.t * 0.113 + 1) : 0; go(this.rainG.gain, 1.5 * rain, 0.6); for (const e of this.round) go(e.g, e.vol * (e.up < 0 ? 1 + 0.9 * night : 1 - 0.9 * night) * (1 - 0.8 * rain) * (1 - winter), 0.6);
     go(this.airG.gain, 0.3 + winter * (0.25 + 0.6 * gust), 0.7); if (this.gale) { go(this.gale.gain, winter * 0.5 * gust * gust, 0.7); go(this.galeF.frequency, 360 + 380 * gust, 0.7, 0.02); }
     for (const e of this.round) this.at(e.p, p[0] + Math.sin(e.bearing) * e.far, p[1] + e.up, p[2] + Math.cos(e.bearing) * e.far);
     let wx, wz; if (this.J.mid) { this._look(p); wx = this.wet.x; wz = this.wet.z; } else { const N = this.wN, i = clamp(Math.floor(p[0] / this.wS + N / 2), 0, N - 1), j = clamp(Math.floor(p[2] / this.wS + N / 2), 0, N - 1); wx = this.wmap[(j * N + i) * 2]; wz = this.wmap[(j * N + i) * 2 + 1]; } const wd = this.J.mid ? this.wet.d : Math.hypot(wx - p[0], wz - p[2]); if (wd < 200) { const k = Math.min(1, wd / 2.5); this.at(this.water, p[0] + (wx - p[0]) * k, this.J.waterY, p[2] + (wz - p[2]) * k); } go(this.waterG.gain, wd < 200 ? 0.85 * (1 - 0.93 * winter) : 0, 0.3); this.nearWater = wd < 22;
     if ((this.nextCall -= dt) < 0) { this.nextCall = rr(1.6, 6.5) * (f ? 1.5 : 1) * (1 + 2 * rain + 0.4 * night + 3 * winter); this._call(p); } if ((this.nextDrip -= dt) < 0) { this.nextDrip = rr(0.25, 2.2) * (1 - 0.85 * rain); if ((!f || q.agl > 0) && winter < 0.5) this._drip(p); }
   }
-  // a bird or a frog, somewhere round p. In winter one of the two that stayed, further off, and the snow gives little echo
+  // a bird or a frog, somewhere round p. In winter one of the two that stayed, further off, and the snow gives little echo. Up the river winter comes by the kilometre: so much of the calls are theirs
   _call(p) {
-    const w = this.winter; let k = R() * this.often, c = this.calls[0]; for (const x of this.calls) { k -= x.often; if (k <= 0) { c = x; break; } } if (w > 0.5) c = this.cold[Math.floor(R() * this.cold.length)]; else if (c.up === 0 ? !this.nearWater && this.night < 0.5 : R() < this.night * 0.85) return; const a = R() * TAU, d = c.up === 0 ? rr(5, 14) : rr(14, 48) * (1 + 0.5 * w), s = this.c.createBufferSource(), g = this.G(rr(0.35, 0.8)), far = this.F('lowpass', 9000 - d * 120, 0.3), v = this.spot(this.birds, 7), wet = this.G((0.03 + d * 0.0022) * (1 - 0.6 * w), this.echo);
+    const w = this.winter; let k = R() * this.often, c = this.calls[0]; for (const x of this.calls) { k -= x.often; if (k <= 0) { c = x; break; } } if (w > 0 && R() < w) c = this.cold[Math.floor(R() * this.cold.length)]; else if (c.up === 0 ? !this.nearWater && this.night < 0.5 : R() < this.night * 0.85) return; const a = R() * TAU, d = c.up === 0 ? rr(5, 14) : rr(14, 48) * (1 + 0.5 * w), s = this.c.createBufferSource(), g = this.G(rr(0.35, 0.8)), far = this.F('lowpass', 9000 - d * 120, 0.3), v = this.spot(this.birds, 7), wet = this.G((0.03 + d * 0.0022) * (1 - 0.6 * w), this.echo);
     s.buffer = c.v[Math.floor(R() * c.v.length)]; s.playbackRate.value = rr(0.93, 1.07); s.connect(far).connect(g).connect(v); g.connect(wet); this.at(v, p[0] + Math.sin(a) * d, p[1] + c.up, p[2] + Math.cos(a) * d); s.start(); s.onended = () => { v.disconnect(); wet.disconnect(); };
   }
   // a drop from a leaf onto another
