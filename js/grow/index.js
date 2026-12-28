@@ -24,11 +24,11 @@ export function growJungle({ seed = SEED, meshes = null, density = 1, surfaces =
   if (!meshes || !Object.keys(meshes).length) meshes = STAND_IN;
   const land = new Land(seed, other), plan = makePlan(seed, land); lap('plan');
   const solids = new Solids(); solids.ground = other?.winter ? (x, z) => land.deck(x, z) : land.height /* in winter the stream is ice: one can land on it */; solids.groundMat = 'earth'; const sizes = BARKS.map(n => surfaces?.[n]?.size || 1); for (const k in STONES) sizes[k] = surfaces?.[STONES[k]]?.size || 3;
-  const skin = Object.assign(new Skin(land, solids, land.nz, sizes, near), { keep: plan.keep }), grove = new Grove(seed, land, skin, plan.keep, plan.trees, REACH); grove.grow(); lap('trees');
+  const skin = Object.assign(new Skin(land, solids, land.nz, sizes, near), { keep: plan.keep }), grove = new Grove(seed, land, skin, plan.keep, plan.trees, REACH); if (plan.ruins) grove.stone = (x, z) => plan.ruins.built(x, z, 0.5); grove.grow(); lap('trees');
   const glaze = new Glazier(seed, land, skin, grove, plan.keep); glaze.grow(plan.wins); lap('windows');
   if (plan.ruins) { plan.ruins.build({ skin, solids, grove }); lap('ruins'); }
   const hang = growVines(seed, { land, skin, grove, keep: plan.keep, trees: plan.trees }, density * vines); if (plan.ruins) { hang.push(...plan.ruins.hang); skin.perch.push(...plan.ruins.perch); } lap('vines');
-  if (other?.leafy < 1) { const r = rng(seed, 'leafy'); grove.leaves = grove.leaves.filter(() => r() < other.leafy); }          // a winter wood has lost most of its leaves: before the light is worked out
+  if (other?.leafy < 1) { const r = rng(seed, 'leafy'); grove.leaves = grove.leaves.filter(l => l.needle || r() < other.leafy); }          // a winter wood has lost most of its leaves: before the light is worked out
 
   // light: open the canopy where the sun should come down, then see what it reaches
   const shafts = sunSpots(seed, plan, land, solids), { keep: leaves, cut } = cutShafts(grove.leaves, shafts), sun = new SunMap(-165, -165, 660, 660).add(leaves, skin.wood, rng(seed, 'sunmap')); lap('sun');

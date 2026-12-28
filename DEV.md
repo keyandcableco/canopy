@@ -56,8 +56,8 @@ Nothing random at run time in the world: `growJungle` takes a seed and gives the
 ```
 `col`: R baked ambient occlusion inside the plant; G sway (0 at the root or stem, 255 at a leaf tip); B a random number per leaf or frond (to vary tint and sway); A spare (255).
 A mesh stands on its origin, y up, real size in metres. Groups: `fern`, `broad` (anthurium, calathea, weed), `small` (sorrel, periwinkle, small weeds, small fern), `shrub` (shrub_03, shrub_04), `epi` (what grows on limbs: small ferns, anthurium, sorrel),
-`rock`, `log`, `stick`, `canopy` (leafy branch ends made from the pachira and other leaves: a piece 1.5 to 3.5 m across, growing along +y from its origin, with real leaves near and few flat cards far), `drape` (hanging leafy vine ends, growing along -y).
-Budget: under 54 MB on disk (50.9 used since the snow and the two kinds of masonry came, 2026-12-28), under 1.2 GB on the card. The last LOD of every leafy mesh is under 24 triangles; the first under 2,500 (logs and rocks 6,000).
+`rock`, `log`, `stick`, `canopy` (leafy branch ends made from the pachira and other leaves: a piece 1.5 to 3.5 m across, growing along +y from its origin, with real leaves near and few flat cards far), `drape` (hanging leafy vine ends, growing along -y). `needle` (conifers: boughs growing along +y with their upper side to +z, and whole young trees on their foot; see Conifers).
+Budget: under 54 MB on disk (52.3 used since the snow, the two kinds of masonry and the conifers came, 2026-12-28), under 1.2 GB on the card. The last LOD of every leafy mesh is under 24 triangles; the first under 2,500 (logs and rocks 6,000).
 
 ### grow → `growJungle({ seed, meshes /* assets.meshes, for sizes and groups */, density = 1 })` (js/grow/index.js)
 ```js
@@ -248,6 +248,27 @@ Traps:
 - A round's `mat` comes from the stone solids within 0.15 m of where it stopped (`struck`): on a root that lies on a wall it may say stone. Only dust and noise hang on it.
 - The rival was not tuned for either arena and no fights were flown in them when they were built (the map and 120 of 120 ways round are checked: `node tools/test-fight.mjs nav --arena snow`). Fly the 216 before trusting a rival there: `node tools/test-fight.mjs --arena snow`.
 - The winter sounds were judged by their numbers, not yet by ear.
+## Conifers
+Built 2026-12-28, for the winter wood (Greg: "Should we look at getting some conifers involved?"). Firs and pines are trees of the plan like any other, with `t.conifer` 'fir' or 'pine'.
+
+| Part | Files |
+|---|---|
+| the needles | tools/bake_needles.py, run by bake.py at its end or by itself; it ADDS group and species `needle` behind everything else in assets/ and moves no mesh that is there. Scans `fir_sapling` and `pine_sapling_small` (Poly Haven, CC0; every needle is geometry there). Side shoots are found by what touches what and photographed; shoots are laid into fronds (`frond`), those photographed again; `bough` builds boughs of fronds, `young` whole young trees. Meshes: `fir_a..c`, `pine_a`, `pine_b` (a bough along +y, upper side +z, 1.8 to 2.9 m), `firlet_a`, `firlet_b`, `pinelet_a` (a young tree on its foot, 3 to 5.4 m) |
+| the plan | `conifers: 0.7` in ARENAS.snow. At the end of `makePlan`, with random numbers of its own (`rng(seed, 'conifers')`, so the plan before it stays as it was), `conifer(t, r)` (js/grow/conifers.js) turns about two giants in three, and most middle trees and poles, of those no window hangs on: straight, no fins, `taper`, its own height, `hb` (where the crown begins) and `crown`. One whose straight trunk would stand in a route's air stays what it was |
+| growing | `growConifer(G, t, r)` in js/grow/conifers.js, called by `Grove.tree`. Trunk by `skin.trunk` to where a young tree (`firlet`, `pinelet`) is set on as its top; a fir's whorls of boughs, long ones on real limbs (`skin.tube`, hard); a pine's rising limbs with boughs round their ends; stubs and dead sticks below the crown of a tall one. A pole under 6.6 m is one piece and a capsule. Needs of G only `skin`, `keep`, `leaves`, `at(t, y)` and maybe `stone(x, z)`: js/grow/piece.js can call it for the river (not wired) |
+| needles as leaves | each bough is an entry of `grove.leaves` like a tuft, with `needle` (the piece), `len` (metres), `up`, `tint`, `occ`: the sun map, the sky grid and the shafts count it. `Garden.canopy` sets it out with `aim(d, up)` (js/grow/num.js) and puts a soft sphere (`mat: 'leaf'`) in boughs over 1.5 m near the routes. The `leafy` thinning of a winter wood leaves needles alone |
+| drawing | js/render/pack.js `kind()`: `needle` is drawn as far as `canopy` and not thinned. The plant shader's winter lays the snow by which way a face looks: no change was needed |
+
+Winter wood, seed 7: 34 of 74 giants, 146 of 180 middle trees and 568 of 650 poles are conifers; 21,400 boughs; bark 745,000 triangles (923,000 before); `view.html?q=high&arena=snow` BENCH 13.0 ms (13.1 before).
+
+Traps:
+
+- **bake.py writes assets.json from scratch**: the needles are only there because it calls `bake_needles.main()` after `save`. bake_needles finds its own meshes by their group and takes them off the end before it adds them again; they must stay last, or every mesh after them moves and the jungle's hash with it.
+- **The atlas is nearly full** (2048 squared: 12 shoots, 4 fronds, the far pictures of 8 pieces; `Atlas.put` stops the bake when it overflows). A new piece needs smaller far pictures (`most` in `far_tree`) or a second species.
+- **`aim`'s quaternion**: get a sign wrong and every bough stands on its edge, snow on none of them. The check is in the picture: boughs lie flat and are white on top.
+- A limb's tube ends `open` inside its bough: a closed tip that points down has its normal up, and test-grow's "skins look outwards" counts it.
+- More sun reaches the ground than in a leaf wood (39% here): test-grow allows a winter world 42%.
+
 ## The gaps, grown from real limbs
 Built 2026-12-26. Greg: the gaps "tend to end up looking a lot alike". They did because every one began as an ellipse and its limbs were pushed onto the rim and smoothed there. Now a gap is what crossing wood leaves open.
 

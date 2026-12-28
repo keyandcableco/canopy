@@ -2,6 +2,7 @@
 // A crown is grown towards points spread over an umbrella: each point joins the nearest wood already there, so every tuft of leaves sits on a twig that sits on a limb. Crowns keep a gap between them ("crown shyness").
 import { rng, sat, smooth, lerp, hyp, unit, TAU } from './num.js';
 import { across } from './skin.js';
+import { growConifer } from './conifers.js';
 
 export class Grove {
   // reach: trees nearer to the middle than this are grown in full (t.near), the others as scenery
@@ -28,7 +29,7 @@ export class Grove {
     const near = (l, g) => { for (const t of l) t.nb = l.filter(q => q !== t && Math.hypot(q.x - t.x, q.z - t.z) < t.crown + q.crown + g); }; near(big, 1); near(mids, 0.5); for (const t of big) { t.cx = t.axis(t.top); t.pts = []; } this.share(big, 2.7, t => t.near); this.share(big, 4.3, t => !t.near);
     for (const t of this.trees) this.tree(t);
   }
-  tree(t) { if (t.kind === 'giant') this.giant(t); else if (t.kind === 'mid') this.middle(t); else this.pole(t); }
+  tree(t) { if (t.conifer) return growConifer(this, t, this.r); if (t.kind === 'giant') this.giant(t); else if (t.kind === 'mid') this.middle(t); else this.pole(t); }
   // points of the sky on an uneven grid, each given to the giant nearest to it for its size. Points halfway between two giants go to neither (the gap between crowns), and those far from all stay open: a clearing.
   share(big, step, mine) { const r = this.r; for (let i = -122; i < 122; i += step) for (let k = -122; k < 122; k += step) { const x = i + r.in(0.15, 0.85) * step, z = k + r.in(0.15, 0.85) * step; let a = null, da = 9, db = 9; for (const t of big) { const d = Math.hypot(x - t.cx[0], z - t.cx[1]) / t.crown; if (d < da) { db = da; da = d; a = t; } else if (d < db) db = d; } if (a && mine(a) && da < 1.7 && (db - da) * a.crown > 0.55 + 0.5 * r()) a.pts.push([x, z, da * a.crown]); } }
   // is (x, z) in t's own part of the sky? The gap between two crowns runs along the line where both reach equally far. (cx0, crown0: on the river a crown as it was planned, because the neighbour may be grown later or somewhere else)

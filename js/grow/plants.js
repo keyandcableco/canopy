@@ -1,6 +1,6 @@
 // Canopy — js/grow/plants.js: everything that is set out rather than grown: leaves of the canopy, ferns, broad leaves, shrubs, seedlings, rocks, logs, sticks, what grows on limbs and what hangs from them.
 // Undergrowth comes in patches of one kind, big plants in the middle and small ones at the rim, where the ground suits it: ferns and broad leaves in the damp, shrubs where light falls. Pieces are picked by group and scaled by their real size.
-import { rng, sat, lerp, unit, standing, TAU } from './num.js';
+import { rng, sat, lerp, unit, standing, aim, TAU } from './num.js';
 import { HALF, PLAY } from '../const.js';
 
 // sizes to work with until the baked pieces are there (the real table comes from assets.json)
@@ -9,6 +9,7 @@ export const STAND_IN = {
   fern_a: M('fern', 'fern', 0.6, 0.28, 0.6), fern_b: M('fern', 'fern', 1.0, 0.42, 0.9), fern_c: M('fern', 'fern', 0.87, 0.34, 0.78), broad_a: M('broad', 'anthurium', 0.9, 0.5, 1.1), broad_b: M('broad', 'anthurium', 0.75, 0.46, 0.57), broad_c: M('broad', 'calathea', 0.6, 0.42, 0.53), broad_d: M('broad', 'calathea', 0.4, 0.3, 0.44),
   small_a: M('small', 'sorrel', 0.3, 0.1, 0.3), small_b: M('small', 'periwinkle', 0.25, 0.4, 0.3), small_c: M('small', 'weed', 0.3, 0.08, 0.28), shrub_a: M('shrub', 'shrub', 1.1, 1.3, 1.1), shrub_b: M('shrub', 'shrub', 0.8, 0.9, 0.8), epi_a: M('epi', 'fern', 0.6, 0.28, 0.6), epi_b: M('epi', 'anthurium', 0.4, 0.3, 0.4),
   rock_a: M('rock', 'rock', 1.3, 1.0, 1.8, -0.07), rock_b: M('rock', 'rock', 2.2, 1.4, 3.2, -0.6), rock_c: M('rock', 'rock', 1.2, 0.53, 1.0), log_a: M('log', 'log', 3.05, 0.3, 0.3), log_b: M('log', 'log', 4.05, 1.06, 1.06, -0.33), stick_a: M('stick', 'stick', 0.33, 0.34, 1.3, -0.14), stick_b: M('stick', 'stick', 0.15, 0.14, 1.0, -0.06),
+  fir_a: M('needle', 'needle', 1.2, 1.76, 0.5), fir_b: M('needle', 'needle', 1.4, 2.23, 0.8), fir_c: M('needle', 'needle', 1.7, 2.74, 1.2), pine_a: M('needle', 'needle', 1.2, 1.82, 0.9), pine_b: M('needle', 'needle', 1.3, 2.47, 0.95), firlet_a: M('needle', 'needle', 2.6, 2.82, 2.5), firlet_b: M('needle', 'needle', 3.7, 5.28, 4), pinelet_a: M('needle', 'needle', 2.65, 3.27, 2.85),
   canopy_a: M('canopy', 'canopy', 2.5, 1.74, 2.9), canopy_b: M('canopy', 'canopy', 2.9, 1.45, 3.0), canopy_c: M('canopy', 'canopy', 2.2, 1.4, 2.1), drape_a: M('drape', 'drape', 0.6, 2.0, 0.6, -2.0), drape_b: M('drape', 'drape', 0.5, 1.2, 0.5, -1.2),
 };
 const Q = [0, 0, 0, 1];
@@ -39,8 +40,12 @@ export class Garden {
 
   // near(l): does one get to this tuft? most: so many of those are soft things to fly into
   canopy(leaves, near = l => l.y < 24 && Math.hypot(l.x, l.z) < PLAY, most = 300) {
-    const r = this.r, G = this.g.canopy || []; if (!G.length) return; let soft = 0;
-    for (const l of leaves) { const id = l.t?.id ?? 0, m = G[(id + (r() < 0.22 ? 1 + id % 3 : 0)) % G.length], s = Math.max(0.35, Math.min(3.2, l.size / ((m.w + m.h) / 2))), low = l.t ? (l.y - l.t.y0) / l.t.H : 0.8; this.add(m, l.x, l.y, l.z, standing(l.d, r() * TAU, Q), s, l.low ? r.in(0, 0.7) : ((l.t?.id ?? 0) % 7) / 5 - 0.7 + r.in(-0.25, 0.25), l.low ? r.in(0.8, 1) : lerp(0.7, 1, sat((low - 0.6) / 0.35)));
+    const r = this.r, G = this.g.canopy || [], N = Object.fromEntries((this.g.needle || []).map(m => [m.name, m])); if (!G.length) return; let soft = 0;
+    for (const l of leaves) {
+      if (l.needle) {                                  // a conifer's bough (js/grow/conifers.js): along its limb, upper side up, as long as it was grown; its middle is soft
+        const m = N[l.needle]; if (!m) continue; this.add(m, l.x, l.y, l.z, aim(l.d, l.up, Q), l.len / m.hi[1], l.tint, l.occ); const R = l.len * 0.2;
+        if (soft < most && l.soft && near(l)) { const c = [l.x + l.d[0] * l.len * 0.5, l.y + l.d[1] * l.len * 0.5, l.z + l.d[2] * l.len * 0.5], d = this.plan.keep.d(...c); if (d > R + 0.75 && d < 4.4) { this.solids.sphere(c[0], c[1], c[2], R, { mat: 'leaf' }); soft++; } } continue; }
+      const id = l.t?.id ?? 0, m = G[(id + (r() < 0.22 ? 1 + id % 3 : 0)) % G.length], s = Math.max(0.35, Math.min(3.2, l.size / ((m.w + m.h) / 2))), low = l.t ? (l.y - l.t.y0) / l.t.H : 0.8; this.add(m, l.x, l.y, l.z, standing(l.d, r() * TAU, Q), s, l.low ? r.in(0, 0.7) : ((l.t?.id ?? 0) % 7) / 5 - 0.7 + r.in(-0.25, 0.25), l.low ? r.in(0.8, 1) : lerp(0.7, 1, sat((low - 0.6) / 0.35)));
       // the heart of a big tuft slows a quad down; only near the routes, where one may get to
       if (soft < most && l.size > 1.9 && near(l)) { const c = [l.x + l.d[0] * l.size * 0.45, l.y + l.d[1] * l.size * 0.45, l.z + l.d[2] * l.size * 0.45], d = this.plan.keep.d(...c); if (d > l.size * 0.3 + 0.75 && d < 4.4) { this.solids.sphere(c[0], c[1], c[2], l.size * 0.3, { mat: 'leaf' }); soft++; } } }
     this.soft = soft;

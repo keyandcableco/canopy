@@ -5,7 +5,7 @@ export const CELL = 10, LAYER = 12, ROW = 512;      // metres; plants in one row
 // what drawing needs to know of a mesh. r: how far it reaches from where it stands; end: how far off it is still drawn at scale 1
 export function kind(m) {
   const r = Math.hypot(Math.max(Math.abs(m.lo[0]), Math.abs(m.hi[0])), Math.max(Math.abs(m.lo[1]), Math.abs(m.hi[1])), Math.max(Math.abs(m.lo[2]), Math.abs(m.hi[2])));
-  const solid = m.group === 'log' || m.group === 'rock' || m.group === 'stick', high = m.group === 'canopy' || m.group === 'drape', size = Math.hypot(m.hi[0] - m.lo[0], m.hi[1] - m.lo[1], m.hi[2] - m.lo[2]);
+  const solid = m.group === 'log' || m.group === 'rock' || m.group === 'stick', high = m.group === 'canopy' || m.group === 'drape' || m.group === 'needle', size = Math.hypot(m.hi[0] - m.lo[0], m.hi[1] - m.lo[1], m.hi[2] - m.lo[2]);
   return { r, solid, high, h: m.hi[1], end: high ? 175 : Math.min(130, Math.max(24, size * 75)) };
 }
 

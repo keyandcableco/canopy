@@ -4,7 +4,7 @@ import json, os, sys
 import numpy as np
 from PIL import Image
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets')
-GROUPS = {'fern', 'broad', 'small', 'shrub', 'epi', 'rock', 'log', 'stick', 'canopy', 'drape'}; LEAFY = GROUPS - {'rock', 'log', 'stick'}
+GROUPS = {'fern', 'broad', 'small', 'shrub', 'epi', 'rock', 'log', 'stick', 'canopy', 'drape', 'needle'}; LEAFY = GROUPS - {'rock', 'log', 'stick'}
 
 
 def main():

@@ -219,4 +219,5 @@ def save(S, surf, sky):
 if __name__ == '__main__':
     if '--surfaces' in sys.argv: f = os.path.join(ASSETS, 'assets.json'); A = json.load(open(f)); A['surfaces'] = surfaces(True); write('assets.json', json.dumps(A, separators=(',', ':')).encode()); import bake_check; sys.exit(bake_check.main())
     reuse = '--reuse' in sys.argv; old = os.path.join(ASSETS, 'assets.json'); surf = surfaces(reuse); sky = json.load(open(old))['env'] if reuse and os.path.exists(old) and os.path.exists(os.path.join(ASSETS, 'env.bin')) else env()
-    S = Set(); plants(S); mat = grown(S); hard(S, mat); save(S, surf, sky); import bake_check; sys.exit(bake_check.main())
+    S = Set(); plants(S); mat = grown(S); hard(S, mat); save(S, surf, sky); import bake_needles; bake_needles.main()      # (the conifers add themselves behind everything else: bake_needles.py)
+    import bake_check; sys.exit(bake_check.main())

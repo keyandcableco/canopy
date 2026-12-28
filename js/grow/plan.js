@@ -4,6 +4,7 @@
 import { rng, sat, smooth, lerp, TAU, unit } from './num.js';
 import { SUN, HALF, PLAY } from '../const.js';
 import { Ruins } from './ruins.js';
+import { conifer } from './conifers.js';
 
 // The start: beside the stream, looking into the light.
 export const START = { x: -5, z: 50, yaw: -Math.atan2(3.5, 11.7) };
@@ -26,7 +27,7 @@ export class Tree {
   }
   off(y) { const k = this.amp * Math.min(1, y / 5 + 0.15); return [this.lx * y + k * (Math.sin(y / this.per + this.p1) - this.sp1), this.lz * y + k * (Math.sin(y / this.per * 0.83 + this.p2) - this.sp2)]; }
   axis(y) { const o = this.off(y); return [this.x + o[0], this.z + o[1]]; }           // y counts from the tree's foot
-  rad(y) { const t = sat(y / this.H), top = this.kind === 'giant' ? 0.56 : 0.72; return this.R * ((1 - top * Math.pow(t, 1.15)) + (y < 6 ? 0.34 * Math.exp(-Math.max(y, -0.5) / 1.1) : 0)); }
+  rad(y) { const t = sat(y / this.H), top = this.taper ?? (this.kind === 'giant' ? 0.56 : 0.72) /* taper: a conifer's, which narrows to a point */; return this.R * ((1 - top * Math.pow(t, 1.15)) + (y < 6 ? 0.34 * Math.exp(-Math.max(y, -0.5) / 1.1) : 0)); }
   // the surface: lobes that twist slowly upwards, swellings, knobs. Returns the radius at angle a
   surf(y, a) {
     const R = this.rad(y), s = this.lob, w = this.rot + y * 0.07, n = this.nz.n3, f = this.kind === 'giant' ? 1 : 0.7;
@@ -139,6 +140,7 @@ export function makePlan(seed, land) {
   for (const W of wins) for (const d of [-4, -2.8, -1.6, -0.6, 0.6, 1.6, 2.8, 4]) { const m = Math.min(W.a, W.b), e = Math.max(W.a, W.b) - m, k = 1 - 0.12 * Math.abs(d); keep.add(...local(W, 0, 0, d), m); if (e > 0.1) for (const s of [-1, 1]) keep.add(...(W.a > W.b ? local(W, s * e * k, 0, d) : local(W, 0, s * e * k, d)), m * 0.97); }
   keep.add(S.x, land.deck(S.x, S.z) + 1.3, S.z, 2.2);
   ruins?.lay(wins, keep, (x, z, R, H, y) => { const t = mid(x, z, R, H); t.y0 = y ?? land.height(x, z); return t; });
+  const own = trees.length;                            // (from here on: trees nothing else hangs on)
   // --- middle trees and poles where there is room, thicker at the edge
   const room = t => { for (let y = 0; y < t.H; y += 1.5) { const a = t.axis(y); if (keep.d(a[0], t.y0 + y, a[1]) < t.rad(y) + 0.3) return false; } return true; };
   const place = (count, tries, make, gapTall, gapSelf, all) => { let k = 0, rim = 0; const most = few < 1 ? [count * few * 0.6, count * 0.35] : null; for (let i = 0; i < tries && k < count; i++) { if (most && (i % 3 ? k - rim >= most[0] : rim >= most[1])) continue;          // (fewer inside; the edge stays closed)
@@ -150,6 +152,8 @@ export function makePlan(seed, land) {
   const gaps = place(60, 6000, (x, z) => { const R = r.in(0.2, 0.36); return new Tree(r, nz, 'mid', x, z, R, 13 + R * 32 + r.in(-1.5, 2.5), { crown: r.in(2.6, 3.6) + R * 6.5 }); }, 1.7, 5.5, true);
   place(250 - mids - gaps, 9000, (x, z) => { const R = Math.pow(r(), 1.4) * 0.22 + 0.08; return new Tree(r, nz, 'mid', x, z, R, 8 + R * 34 + r.in(-1.5, 2.5), { crown: r.in(1.9, 2.8) + R * 5.5 }); }, 1.7, 3.1);
   place(1000, 22000, (x, z) => { const R = r() < 0.55 ? r.in(0.009, 0.02) : r.in(0.018, 0.062); return new Tree(r, nz, 'pole', x, z, R, 1.1 + R * 105 + r.in(-0.5, 1.2), { crown: r.in(0.6, 1.1) + R * 8, amp: r.in(0.1, 0.5), per: r.in(1.1, 2.4), lx: r.bell() * 0.16, lz: r.bell() * 0.16 }); }, 0.6, 1.3);
+  // --- a winter wood: most of what no window hangs on is a fir or a pine. Their own random numbers, so that the plan above stays as it is; one that would stand in a route's air once it is straight stays what it was
+  if (land.arena?.conifers) { const q = rng(seed, 'conifers'), k = land.arena.conifers; trees.forEach((t, i) => { if (t.of || t.fig || t.fork || (i < own && t.kind !== 'giant') || q() > (t.kind === 'giant' ? k * 0.95 : k * 1.25)) return; const was = { ...t }; conifer(t, q); if (!room(t)) { for (const e in t) if (!(e in was)) delete t[e]; Object.assign(t, was); } }); }
   return { routes, wins, trees, figs, keep, ruins, start: { x: S.x, z: S.z, yaw: S.yaw, fwd, right, fromStart }, road };
 }
 

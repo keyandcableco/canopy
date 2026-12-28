@@ -54,6 +54,16 @@ export function resample(nodes, step) {
   out.push(nodes[n - 1].slice()); return out;
 }
 
+// the rotation that lays +y along d with +z as near to `up` as that allows (a bough: along its limb, its upper side up)
+export function aim(d, up, o) {
+  const k = up[0] * d[0] + up[1] * d[1] + up[2] * d[2]; let zx = up[0] - d[0] * k, zy = up[1] - d[1] * k, zz = up[2] - d[2] * k, l = Math.sqrt(zx * zx + zy * zy + zz * zz); if (l < 1e-4) { zx = -d[2]; zy = 0; zz = d[0]; l = Math.sqrt(zx * zx + zz * zz) || (zx = 1); } zx /= l; zy /= l; zz /= l;
+  const xx = d[1] * zz - d[2] * zy, xy = d[2] * zx - d[0] * zz, xz = d[0] * zy - d[1] * zx, tr = xx + d[1] + zz; let x, y, z, w;
+  if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; w = s / 4; x = (d[2] - zy) / s; y = (zx - xz) / s; z = (xy - d[0]) / s; }
+  else if (xx > d[1] && xx > zz) { const s = Math.sqrt(1 + xx - d[1] - zz) * 2; w = (d[2] - zy) / s; x = s / 4; y = (xy + d[0]) / s; z = (xz + zx) / s; }
+  else if (d[1] > zz) { const s = Math.sqrt(1 + d[1] - xx - zz) * 2; w = (zx - xz) / s; x = (xy + d[0]) / s; y = s / 4; z = (d[2] + zy) / s; }
+  else { const s = Math.sqrt(1 + zz - xx - d[1]) * 2; w = (xy - d[0]) / s; x = (xz + zx) / s; y = (d[2] + zy) / s; z = s / 4; }
+  o[0] = x; o[1] = y; o[2] = z; o[3] = w; return o;
+}
 // the rotation that stands +y up along d and then turns by yaw about it
 export function standing(d, yaw, o) {
   const x = d[0], y = d[1], z = d[2]; let a, b, c, w;

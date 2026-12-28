@@ -53,7 +53,7 @@ First to 3, 5 or 10. The rival comes in three kinds: the Rookie, the Veteran (ge
 - **On a radio without a missile button** the missiles go by themselves too.
 - **Crash within four seconds of being hit** and it counts as shot down. Any other crash costs no point.
 
-**Six arenas**, on the title, in the pause menu and after a fight: the jungle in the morning, the flooded wood by moonlight (water ends a flight), the gorge in a storm (rock between the ways; the hard route goes over it), the winter wood (deep snow, a little of it still falling, and the shell of an old concrete works), the lost temple in the mist (old stone under roots and moss), and the hall of giants in the last sun. Free flight uses the same one.
+**Six arenas**, on the title, in the pause menu and after a fight: the jungle in the morning, the flooded wood by moonlight (water ends a flight), the gorge in a storm (rock between the ways; the hard route goes over it), the winter wood (firs and pines under deep snow, a little of it still falling, a few old leaf trees left among them, and the shell of an old concrete works), the lost temple in the mist (old stone under roots and moss), and the hall of giants in the last sun. Free flight uses the same one.
 
 In the winter wood the stream is frozen: ice does not end a flight, you can land on it and take off again. It is slippery, the snow beside it swallows a bounce. Everywhere else water still ends a flight.
 
@@ -181,7 +181,7 @@ node tools/test-run.mjs
 
 ## Where things come from
 
-- Plants, rocks, bark, ground and sky: scans from [Poly Haven](https://polyhaven.com), all CC0 (free for any use). `tools/fetch-scans.py` fetches them, `tools/bake.py` makes `assets/` out of them. The snow (`snow_02`), the temple's stone (`large_sandstone_blocks_01`) and the concrete of the old works (`concrete_layers_02`) are Poly Haven surfaces by Rob Tuytel, CC0 like the rest. The ruins themselves are grown by `js/grow/ruins.js`; none is copied from a real place, a film or a game.
+- Plants, rocks, bark, ground and sky: scans from [Poly Haven](https://polyhaven.com), all CC0 (free for any use). `tools/fetch-scans.py` fetches them, `tools/bake.py` makes `assets/` out of them. The snow (`snow_02`), the temple's stone (`large_sandstone_blocks_01`) and the concrete of the old works (`concrete_layers_02`) are Poly Haven surfaces by Rob Tuytel, CC0 like the rest. The firs and pines of the winter wood are made by `tools/bake_needles.py` from Poly Haven's `fir_sapling` and `pine_sapling_small`, CC0 too, and grown by `js/grow/conifers.js`. The ruins themselves are grown by `js/grow/ruins.js`; none is copied from a real place, a film or a game.
 - The shapes of the limbs round the gaps: 48 real boughs with their side branches, grown with [TreeGen](https://github.com/SamG-Coder/ProcThreeTree) (MIT, `vendor/TREEGEN-LICENSE`) and taken over as lines by `tools/bake-limbs.mjs`.
 - [three.js](https://threejs.org) r160, MIT, in `vendor/`.
 - Flight physics and controller handling: from Sky Sticks (`~/sky-sticks`).
