@@ -1,9 +1,10 @@
-// node tools/test-fight.mjs [craft | nav | fights] [--arena flooded|gorge|hall] [--seeds n] [--rival id] [--player id] [--jobs n] [--log]: the dogfight without a picture.
+// node tools/test-fight.mjs [craft | nav | fights] [--arena id] [--seeds n] [--rival id] [--player id] [--jobs n] [--log]: the dogfight without a picture.
 //   craft    the rival's machine: hover, climb, speed, stopping, turning, wild sticks (js/fight/rival-spec.js)
 //   nav      its map of the open air against the real solids, how long it takes to make, the search for a way round
 //   fights   whole fights in the jungle of seed 7 against scripted people. They see late, their hands are slow and shaky, and they act through sticks and triggers only.
 //            beginner  Easy, about 5 m/s, wanders and turns after what it sees     decent  Easy at 7 m/s, chases, runs for the window when a missile comes     good  Angle, about 11 m/s
 // Prints what a fight is like and checks it. Exit code 1 if anything fails. --seeds: fights of each pairing (24; with 8 the share of fights won is mostly luck). --from: the first of them (1): others than the ones it was tuned on. --log: what happens, line by line (for one pairing)
+// --arena: any name in js/grow/arenas.js (the jungle without it). The rivals were tuned in the jungle, so every other arena gets the same wider bounds (`home` below)
 import fs from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { RIVAL } from '../js/fight/rival-spec.js';
@@ -14,6 +15,7 @@ import { Quad, derive } from '../js/fly/physics.js';
 import { Pilot } from '../js/fly/pilot.js';
 import { Solids } from '../js/fly/collide.js';
 import { growJungle } from '../js/grow/index.js';
+import { ARENAS } from '../js/grow/arenas.js';
 import { PLAY, SEED } from '../js/const.js';
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf('--' + n); return i < 0 ? d : args[i + 1]; }, only = isMainThread && args[0] && !args[0].startsWith('-') ? args[0] : '', D2R = Math.PI / 180, R2D = 1 / D2R, F60 = 1 / 60, clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 let fails = 0; const ok = (name, v, lo, hi, unit = '') => { const good = v >= lo && v <= hi; if (!good) fails++; console.log(`  ${good ? 'ok  ' : 'FAIL'} ${name.padEnd(58)} ${v.toFixed(2).padStart(8)} ${unit.padEnd(6)} (${lo} to ${hi})`); };
@@ -128,6 +130,7 @@ async function fights(J) {
 }
 
 if (isMainThread) {
+  if (!ARENAS[opt('arena', 'jungle')]) { console.error(`no arena "${opt('arena')}": there are ${Object.keys(ARENAS).join(', ')}`); process.exit(1); }
   if (!only || only === 'craft') craft(); if (only !== 'craft') { const J = await grow(); if (!only || only === 'nav') maps(J); if (!only || only === 'fights') await fights(J); }
   console.log(fails ? `\n${fails} FAILED` : '\nall ok'); process.exitCode = fails ? 1 : 0;
 } else { const J = await grow(); Nav.of(J); parentPort.on('message', ([r, p, s]) => parentPort.postMessage(play(J, r, p, s))); parentPort.postMessage('ready'); }

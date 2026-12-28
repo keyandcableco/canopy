@@ -1,6 +1,7 @@
 // Canopy — js/fly/physics.js: one quad as a rigid body with four motors, props and a battery. Pure maths (no three.js, no DOM), tools/test-fly.mjs flies it in Node.
 // It is Sky Sticks' physics, which was checked against published figures (~/sky-sticks/docs/research/quad-specs.md). Added here: leaves are flown through, not
-// bounced off (_touch), and `knock` remembers the hardest hit on something solid until the game has read it.
+// bounced off (_touch), and `knock` remembers the hardest hit on something solid until the game has read it (`knockMat`: on what). A world may say what its
+// floor is made of where one touches it (`under(x, z)`: 'snow' or 'ice' in winter); without that it is 'ground'.
 //
 // Frames: metres, kilograms, seconds, radians. World y is up. The craft's own axes: x right, y up (thrust), z back, so it looks along -z.
 // Angular rates w are in the craft's own axes: +x nose up, +y turn left, +z roll left (right-hand rule).
@@ -64,11 +65,11 @@ export function derive(s) {
 
 export class Quad {
   constructor(spec, world) {
-    this.spec = spec; this.d = derive(spec); this.world = world;       // world: { solids, gravity, wind(x, y, z, t, out), killY }
+    this.spec = spec; this.d = derive(spec); this.world = world;       // world: { solids, gravity, wind(x, y, z, t, out), under(x, z), killY }
     this.p = [0, 0, 0]; this.v = [0, 0, 0]; this.q = [0, 0, 0, 1]; this.w = [0, 0, 0];
     this.mw = [0, 0, 0, 0]; this.u = [0, 0, 0, 0]; this.cur = [0, 0, 0, 0]; this.thrust = [0, 0, 0, 0];
     this.soc = 1; this.vb = spec.batt.cells * 4.1; this.amps = 0; this.endless = true;
-    this.t = 0; this.armed = false; this.crashed = false; this.hits = []; this.contact = 0; this.sinceHit = 9; this.leaf = 0; this.knock = 0; this.knockAt = [0, 0, 0];
+    this.t = 0; this.armed = false; this.crashed = false; this.hits = []; this.contact = 0; this.sinceHit = 9; this.leaf = 0; this.knock = 0; this.knockAt = [0, 0, 0]; this.knockMat = 'hard';
     this.wash = 0; this._n = [0, 0, 0, 0]; this._near = []; this._nearT = -1; this.agl = 0; this.air = [0, 0, 0]; this.acc = [0, 0, 0];
     this.gust = [0, 0, 0]; this._seed = 12345; this.wear = [1, 1, 1, 1]; this.cells = 1;      // damage: what is left of each prop's push, and of the battery's volts (js/fight/fight.js)
     this.balls = hitBalls(spec); this.R = Math.max(...this.balls.map(b => Math.hypot(b[0], b[1], b[2]) + b[3]));
@@ -205,13 +206,13 @@ export class Quad {
       A2[0] = ry * az - rz * ay; A2[1] = rz * ax - rx * az; A2[2] = rx * ay - ry * ax; qirot(this.q, A2, B3);
       return 1 / m + B3[0] * B3[0] / I[0] + B3[1] * B3[1] / I[1] + B3[2] * B3[2] / I[2];
     };
-    const mat = s && s.mat || (s ? 'hard' : 'ground'), B = BOUNCE[mat] || BOUNCE.hard, e = vn < -0.35 ? Math.min(0.9, B[0] * (this.spec.bounce || 1)) : 0, mu = B[1];
+    const U = this.world.under, mat = s ? s.mat || 'hard' : U ? U(this.p[0] + rx, this.p[2] + rz) : 'ground', B = BOUNCE[mat] || BOUNCE.hard, e = vn < -0.35 ? Math.min(0.9, B[0] * (this.spec.bounce || 1)) : 0, mu = B[1];
     const jn = -(1 + e) * vn / inv(n[0], n[1], n[2]);
     this._kick(n[0] * jn, n[1] * jn, n[2] * jn, rx, ry, rz);
     let tx = vx - vn * n[0], ty = vy - vn * n[1], tz = vz - vn * n[2]; const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
     if (vt > 1e-4) { tx /= vt; ty /= vt; tz /= vt; const jt = Math.min(mu * jn, vt / inv(tx, ty, tz)); this._kick(-tx * jt, -ty * jt, -tz * jt, rx, ry, rz); }
     if (b[4] >= 0 && this.mw[b[4]] > 50) this.mw[b[4]] *= Math.max(0, 1 - dt * 60);      // an open prop loses its spin on what it touches
-    if (-vn > this.knock) { this.knock = -vn; this.knockAt[0] = this.p[0] + rx; this.knockAt[1] = this.p[1] + ry; this.knockAt[2] = this.p[2] + rz; }
+    if (-vn > this.knock) { this.knock = -vn; this.knockMat = mat; this.knockAt[0] = this.p[0] + rx; this.knockAt[1] = this.p[1] + ry; this.knockAt[2] = this.p[2] + rz; }
     if (-vn > 0.4 && this.sinceHit > 0.06) { this.hits.push({ v: -vn, mat, prop: b[4], n: [n[0], n[1], n[2]], p: [this.p[0] + rx, this.p[1] + ry, this.p[2] + rz], tag: s && s.tag }); if (this.hits.length > 8) this.hits.shift(); this.sinceHit = 0; }
   }
   _kick(jx, jy, jz, rx, ry, rz) {
@@ -223,8 +224,8 @@ export class Quad {
 const OCV = [[0, 0.6], [0.01, 3], [0.03, 3.36], [0.05, 3.5], [0.1, 3.65], [0.2, 3.72], [0.4, 3.79], [0.6, 3.85], [0.8, 3.97], [1, 4.2]];      // volts a cell at rest, by charge left
 const A1 = [0, 0, 0], A2 = [0, 0, 0], B1 = [0, 0, 0], B2 = [0, 0, 0], B3 = [0, 0, 0], RB = [0, 0, 0], NN = [0, 0, 0], WW = [0, 0, 0], HF = [0, 0, 0], HU = [0, 0, 0];
 
-// how each stuff bounces and grips: [bounce, friction]
-export const BOUNCE = { hard: [0.32, 0.4], ground: [0.22, 0.7], soft: [0.08, 0.8], bouncy: [0.85, 0.4], leaf: [0.05, 0.5], metal: [0.38, 0.3], glass: [0.4, 0.2], candy: [0.5, 0.4], cloud: [0.6, 0.5], water: [0.02, 0.6] };
+// how each stuff bounces and grips: [bounce, friction]. stone: masonry (js/grow/ruins.js); snow swallows a landing, ice gives it back and lets one slide
+export const BOUNCE = { hard: [0.32, 0.4], stone: [0.3, 0.5], ground: [0.22, 0.7], snow: [0.06, 0.8], ice: [0.3, 0.05], soft: [0.08, 0.8], bouncy: [0.85, 0.4], leaf: [0.05, 0.5], metal: [0.38, 0.3], glass: [0.4, 0.2], candy: [0.5, 0.4], cloud: [0.6, 0.5], water: [0.02, 0.6] };
 
 // Balls round the craft that touch things: [x, y, z, radius, motor index of an open prop or -1]
 function hitBalls(s) {

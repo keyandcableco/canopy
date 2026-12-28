@@ -67,8 +67,8 @@ vec3 agx(vec3 c) {      // Troy Sobotka's AgX, in Benjamin Wrensch's small fit: 
 vec3 look(vec3 c) {
   c = max(mat3(1.19687900512017, -.0528968517574562, -.0529716355144438, -.0980208811401368, 1.15190312990417, -.0980434501171241, -.0990297440797205, -.0989611768448433, 1.15107367264116) * c, 0.); float l = lum(c);
   c = pow(c, vec3(uLook.z)) * 1.06; c = mix(vec3(lum(c)), c, uLook.w);
-  float g = max(0., c.g - max(c.r, c.b)); c.g -= g * .30; c.r += g * .04;      // rainforest green is olive: pull pure green back
-  return c + mix(vec3(-.004, .006, .010), vec3(.012, .004, -.012), smoothstep(.1, .8, l)) * smoothstep(0., .15, l);      // cool shadows, warm lights
+  float g = max(0., c.g - max(c.r, c.b)); c.g -= g * .30; c.r += g * .04 * (1. - WINTER); c.b += g * .05 * WINTER;      // rainforest green is olive: pull pure green back (towards a colder green in winter)
+  return c + mix(mix(vec3(-.004, .006, .010), vec3(.012, .004, -.012), smoothstep(.1, .8, l)), mix(vec3(-.008, .000, .014), vec3(.004, .002, -.003), smoothstep(.1, .8, l)), WINTER) * smoothstep(0., .15, l);      // cool shadows, warm lights; over snow blue shadows and lights that stay white
 }
 vec2 src(vec2 q, float k) { float r = dot(q, q); return q * vec2(1., 1. / uOut.z) * (1. + uLens.x * r) / (1. + uLens.x) / uLens.y * (1. + k * r) * .5 + .5; }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }

@@ -19,7 +19,8 @@ export class Skin {
   // sizes: metres one repeat of each bark picture covers. inside(x, z): is anything solid needed there? o: [x, z] taken off every corner that is handed out, for places far from the middle of the world,
   // where the card's numbers are too coarse for a thin vine (steps of 2 mm at 16 km); the bark is then worked out in full numbers
   constructor(land, solids, nz, sizes, inside, o = null) { this.land = land; this.solids = solids; this.nz = nz; this.sizes = sizes; this.inside = inside; this.ox = o ? o[0] : 0; this.oz = o ? o[1] : 0; this.cells = new Map(); this.perch = []; this.hang = []; this.wood = []; this.tris = 0; this.kinds = {}; this.joints = []; this.P = o ? D3 ||= new Float64Array(3 * ROOM) : P3; this.N = N3; this.V = V1; this.O = O1; }
-  cell(surf, x, z) { const k = surf + 3 * (Math.floor(x / CELL + 0.5) + 512 + 1024 * Math.floor(z / CELL + 0.5)); let b = this.cells.get(k); if (!b) { this.cells.set(k, b = new Buf()); b.surf = surf; b.at = new Map(); } return b; }
+  cell(surf, x, z) { const c = Math.floor(x / CELL + 0.5) + 512 + 1024 * Math.floor(z / CELL + 0.5), k = surf < 3 ? surf + 3 * c : -1 - surf - 16 * c;      // three barks share the old numbers; stone (layers 6 and up) has its own
+    let b = this.cells.get(k); if (!b) { this.cells.set(k, b = new Buf()); b.surf = surf; b.at = new Map(); } return b; }
 
   // nr rows of nc points in this.P (row by row; column nc-1 lies on column 0 for a closed stem). U = u per column (or per point when uu), V per point or row, O per point: closeness to other wood, 1 open.
   // o: { surf, prev, next: neighbours for the normals across doubled columns, moss, wet, sway0, sway1, join: [normals of the first row, weights per row], open: rows to leave alone }

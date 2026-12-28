@@ -3,7 +3,7 @@
 import { FULL_VS } from './glsl.js';
 import { half2float } from './gl.js';
 
-export const SURFACES = ['bark_brown_02', 'japanese_camphor_bark', 'bark_willow_02', 'forest_leaves_02', 'forest_ground_04', 'brown_mud_leaves_01', 'rock_face_03', 'mossy_rock'];          // 0 to 2 bark, 3 litter, 4 mud, 5 earth, 6 and 7 the walls of a gorge
+export const SURFACES = ['bark_brown_02', 'japanese_camphor_bark', 'bark_willow_02', 'forest_leaves_02', 'forest_ground_04', 'brown_mud_leaves_01', 'rock_face_03', 'mossy_rock', 'snow_02', 'large_sandstone_blocks_01', 'concrete_layers_02'];          // 0 to 2 bark, 3 litter, 4 mud, 5 earth, 6 and 7 the walls of a gorge, 8 snow, 9 and 10 what people built: old stone, concrete
 
 const PACK = /* glsl */`
 in vec2 vUV; uniform sampler2D tD, tN, tA; uniform int uKind; out vec4 o;

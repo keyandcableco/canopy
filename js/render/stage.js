@@ -12,7 +12,7 @@ import { Rolling } from './rolling.js';
 import { SunMap, lightFS, guestVS, guestFS } from './light.js';
 import { SunRoll } from './sunroll.js';
 import { Far } from './far.js';
-import { linFS, aoFS, aoBlurFS, marchFS, airBlurFS, moteVS, moteFS, rainVS, rainFS } from './air.js';
+import { linFS, aoFS, aoBlurFS, marchFS, airBlurFS, moteVS, moteFS, rainVS, rainFS, flakeVS, flakeFS } from './air.js';
 import { taaFS, smearFS, blurFS, downFS, upFS, meterFS, lensFS } from './post.js';
 import { Flashes, FLASH, flashFS, flashBox } from './flash.js';
 import { Sparks } from './sparks.js';
@@ -27,6 +27,7 @@ export const LOOK = {
   key: .41, evLo: .22, evHi: 2.6,             // exposure: brightness aimed for, limits
   contrast: 1.52, colour: 1.26,               // the film curve
   wind: 1, rain: 0, night: 0, fire: 1,        // night only tells the sound who sings; fire: how bright flashes and flames are drawn in a fight. The other lights: lights.js
+  flakes: 0,                                  // how hard snow falls, 0..1. That snow lies and the stream is ice is not a light but the world: jungle.winter
 };
 const QUALITY = {
   high: { scale: 1, min: .6, sun: 8192, STEPS: 28, TAPS: 10, detail: 1, lod: 1, reach: 1, far: 130, density: 1, motes: 1400, rain: 5200, fall: 40, litter: 3, target: 13.2, flashes: 6, steps: 7 },
@@ -49,21 +50,21 @@ export class Stage {
   }
   programs() {
     const g = this.g, q = QUALITY[this.quality], P = (n, fs, d) => g.program(n, FULL_VS, fs, d); this.both = {};
-    this.p = { lin: P('lin', linFS), ao: P('ao', aoFS, { TAPS: q.TAPS }), aoBlur: P('ao blur', aoBlurFS), airBlur: P('air blur', airBlurFS), taa: P('taa', taaFS), smear: P('smear', smearFS), blur: P('motion blur', blurFS), down: P('down', downFS), up: P('up', upFS), meter: P('meter', meterFS), lens: P('lens', lensFS, q.detail ? {} : { LITE: 1 }), ...this.lit() };
+    this.p = { lin: P('lin', linFS), ao: P('ao', aoFS, { TAPS: q.TAPS }), aoBlur: P('ao blur', aoBlurFS), airBlur: P('air blur', airBlurFS), taa: P('taa', taaFS), smear: P('smear', smearFS), blur: P('motion blur', blurFS), down: P('down', downFS), up: P('up', upFS), meter: P('meter', meterFS), ...this.lit() };
     this.sun ||= new (this.river ? SunRoll : SunMap)(g, SUN, q.sun); this.flashes.max = q.flashes; this.sparks.setQuality(this.quality);
   }
 
-  // the passes that know in which world they are, for the one that stands now
-  lit() { const { g } = this, q = QUALITY[this.quality], w = this.river ? 'RIVER' : 'ROUND', d = { [w]: 1 }; return this.both[w] ||= { march: g.program('march', FULL_VS, marchFS, { STEPS: q.STEPS, ...d }), light: g.program('light', FULL_VS, lightFS, d), flash: g.program('flash', FULL_VS, flashFS, { STEPS: q.steps, ...d }), mote: g.program('motes', moteVS, FRAME + moteFS, d), rain: g.program('rain', rainVS, rainFS, d), ...(this.river ? { marchHigh: g.program('march high', FULL_VS, marchFS, { STEPS: q.STEPS, ...d, HIGH: 1 }), lightHigh: g.program('light high', FULL_VS, lightFS, { ...d, HIGH: 1 }) } : {}) }; }
+  // the passes that know in which world they are, for the one that stands now. A world in winter has its own set (SNOW), which the others never run: see WINTER in glsl.js
+  lit(snow = !this.river && !!this.world?.winter) { const { g } = this, q = QUALITY[this.quality], w = this.river ? 'RIVER' : 'ROUND', d = { [w]: 1, ...(snow ? { SNOW: 1 } : {}) }; return this.both[w + snow] ||= { lens: g.program('lens', FULL_VS, lensFS, { ...(q.detail ? {} : { LITE: 1 }), ...(snow ? { SNOW: 1 } : {}) }), march: g.program('march', FULL_VS, marchFS, { STEPS: q.STEPS, ...d }), light: g.program('light', FULL_VS, lightFS, d), flash: g.program('flash', FULL_VS, flashFS, { STEPS: q.steps, ...d }), mote: g.program('motes', moteVS, FRAME + moteFS, d), rain: g.program('rain', rainVS, rainFS, d), flake: g.program('flakes', flakeVS, flakeFS, d), ...(this.river ? { marchHigh: g.program('march high', FULL_VS, marchFS, { STEPS: q.STEPS, ...d, HIGH: 1 }), lightHigh: g.program('light high', FULL_VS, lightFS, { ...d, HIGH: 1 }) } : {}) }; }
 
   async load(url, onProgress = () => {}, json = null) { this.assets = await loadAssets(this.g, url, onProgress, json); this.meshes = this.assets.meshes; this.forest.setAssets(this.assets); await this.g.ready(); this.sparks.bake(this.quality === 'low'); }
 
   async setWorld(jungle, onProgress = () => {}) {
     if (this.river) { this.world.on = {}; this.river.close(); this.far?.drop(); this.far = null; this.river = null; this.forest = this.round; this.O[0] = this.O[1] = 0; this.sun.drop(); this.sun = new SunMap(this.g, SUN, QUALITY[this.quality].sun); Object.assign(this.p, this.lit()); }
-    const q = QUALITY[this.quality], { g, gl, forest: F, sun: S } = this, G = jungle.ground; F.walled(!!jungle.lift); await g.ready(); this.world = jungle; onProgress(.05); F.setWorld(jungle, { density: q.density }); onProgress(.5); await new Promise(r => setTimeout(r, 0));
-    let y0 = 1e9, y1 = -1e9; for (const h of G.h) if (h < y0) y0 = h; for (const set of [F.bark, F.cell]) for (let i = 0; i < set.n; i++) y1 = Math.max(y1, set.box[i * 6 + 4]); this.low = y0; this.top = y1; S.fit(HALF, y0 - 1, y1 + 1); S.volumes(jungle.sky);
+    const q = QUALITY[this.quality], { g, gl, forest: F, sun: S } = this, G = jungle.ground, set = this.lit(!!jungle.winter); F.suit({ rock: !!jungle.lift, stone: jungle.bark.some(b => b.surf >= 6), snow: !!jungle.winter }); await g.ready(); Object.assign(this.p, set); this.world = jungle; onProgress(.05); F.setWorld(jungle, { density: q.density }); onProgress(.5); await new Promise(r => setTimeout(r, 0));
+    let y0 = 1e9, y1 = -1e9; for (const h of G.h) if (h < y0) y0 = h; for (const set of [F.bark, F.cell]) for (let i = 0; i < set.n; i++) y1 = Math.max(y1, set.box[i * 6 + 4]); this.low = y0; this.top = y1; S.fit(HALF, y0 - 1, y1 + 1); S.volumes(jungle.sky); F.sky = jungle.winter ? S.sky : null;
     F.setDetail(q.lod, q.reach); this.writeFrame(0, 0); g.bind(S.fb, S.size, S.size); gl.clearDepth(1); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); F.drawShadow(this.quality === 'high' ? 1 : 2); onProgress(.85); await new Promise(r => setTimeout(r, 0));
-    S.drawVolume(); this.fresh = true; F.fall = q.fall; F.litter = q.litter; onProgress(1);
+    S.drawVolume(); this.fresh = true; const snow = !!jungle.winter; F.fall = snow ? 0 : q.fall; F.litter = snow ? 0 : q.litter; onProgress(1);      // under snow no brown leaves lie about or come down
     const u = this.guestU; if (u) this.shareTextures();
   }
 
@@ -132,7 +133,7 @@ export class Stage {
     put(L.mistAll, L.mistSky, L.mistSun, L.shade); put(...o); put(e[0] * tx, e[1] * tx, e[2] * tx, 0); put(e[4] * ty, e[5] * ty, e[6] * ty, 0); put(-e[8], -e[9], -e[10], 0);
     const sh = this.assets?.SH; for (let q = 0; q < 9; q++) sh ? put(sh[q][0], sh[q][1], sh[q][2], 0) : put(q ? 0 : 1, q ? 0 : 1, q ? 0 : 1, 0);
     let b = 0; for (const c of this.scene.children) { const r = c.userData.shadow; if (r && c.visible && b < 4) { const p = c.matrixWorld.elements; put(c.position.x, c.position.y, c.position.z, r); b++; } } for (; b < 4; b++) put(0, 0, 0, 0);
-    const fl = this.flashes.data; for (let q = 0; q < fl.length; q++) F[i++] = fl[q]; const k0 = this.shock; put(k0[0], k0[1], k0[2], k0[3]); const a = S.sunIn, c = S.volIn; if (a) { put(a[0], a[1], a[2], a[3]); put(c[0], c[1], c[2], c[3]); } else { put(0, 0, 0, 0); put(0, 0, 0, 0); } const O = this.O; put((O[0] % 8192 + 8192) % 8192, (O[1] % 8192 + 8192) % 8192, wide, 0); put(L.night, L.rain, 0, 0);
+    const fl = this.flashes.data; for (let q = 0; q < fl.length; q++) F[i++] = fl[q]; const k0 = this.shock; put(k0[0], k0[1], k0[2], k0[3]); const a = S.sunIn, c = S.volIn; if (a) { put(a[0], a[1], a[2], a[3]); put(c[0], c[1], c[2], c[3]); } else { put(0, 0, 0, 0); put(0, 0, 0, 0); } const O = this.O; put((O[0] % 8192 + 8192) % 8192, (O[1] % 8192 + 8192) % 8192, wide, 0); put(L.night, L.rain, this.world?.winter ? 1 : 0, L.flakes);
     const mv = this.mover, mn = mv.now.elements, mw = mv.was.elements; if (this.fresh || Math.abs(mn[12] - mw[12]) + Math.abs(mn[13] - mw[13]) + Math.abs(mn[14] - mw[14]) > 4) mv.was.copy(mv.now); mv.by.multiplyMatrices(mv.was, mv.t.copy(mv.now).invert()); mv.was.copy(mv.now);
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.uFrame.id); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F);
   }
@@ -149,12 +150,14 @@ export class Stage {
     clock.mark('light'); g.bind(B.hdr, w, h); g.use(wide ? p.lightHigh : p.light); g.tex('tAlb', T.alb); g.tex('tNrm', T.nrm); g.tex('tDepth', T.depth); g.tex('tAO', T.ao2); g.tex('tAir', air); g.tex('tPrev', T.hist[1 - c]); g.tex('tNoise', A.noise); S.bindLight(A.env); g.full();
     if (this.flashes.n) { clock.mark('flashes'); this.drawFlashes(); }
     clock.mark('guests'); if (this.scene.children.length) this.drawGuests(air);
-    if (q.motes) { g.bind(B.hdrz, w, h); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); g.use(p.mote); S.bindLight(A.env); gl.bindVertexArray(g.empty); gl.drawArrays(gl.POINTS, 0, q.motes); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); }
+    if (q.motes) { g.bind(B.hdrz, w, h); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); g.use(p.mote); S.bindLight(A.env); gl.bindVertexArray(g.empty); gl.drawArrays(gl.POINTS, 0, this.world.winter ? q.motes >> 2 : q.motes); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); }      // (in winter a few are left: ice dust that glitters in the sun)
     clock.mark('taa'); g.bind(B.hist[c], w, h); g.use(p.taa); this.moveBy(); g.tex('tCol', T.hdr); g.tex('tDepth', T.depth); g.tex('tOld', T.hist[1 - c]); g.f4('uJit', this.jit[0], this.jit[1], fresh ? 1 : 0, 0); g.full();
     clock.mark('motion blur'); const shut = fresh || dt <= 0 ? 0 : .5 * fx.blur * Math.min(1.5, 1 / 60 / dt); if (shut) { g.bind(B.smear, w / 2, h / 2); g.use(p.smear); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tLin', T.lin); g.f4('uShut', shut, 0, 0, 0); g.full(); }
     g.bind(B.blur, w, h); g.use(p.blur); this.moveBy(); g.tex('tCol', T.hist[c]); g.tex('tDepth', T.depth); g.tex('tSmear', T.smear); g.f4('uShut', shut, 0, 0, 0); g.full();
     // rain: after the smoothing, which would wipe out anything that is somewhere else in every frame
     if (L.rain > .02) { clock.mark('rain'); g.bind(B.blur, w, h); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); g.use(p.rain); g.tex('tSky', S.sky); g.tex('tDepth', T.depth); g.f4('uRain', L.rain, 0, 0, 0); gl.bindVertexArray(g.empty); gl.drawArrays(gl.LINES, 0, 2 * Math.round(q.rain * L.rain)); gl.disable(gl.BLEND); }
+    // falling snow, for the same reason. Laid over what is behind it (a flake hides what it covers), so it shows before a dark trunk and is lost before the snow, as it is
+    if (L.flakes > .02) { clock.mark('snow'); g.bind(B.blur, w, h); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); g.use(p.flake); g.tex('tDepth', T.depth); S.bindLight(A.env); gl.bindVertexArray(g.empty); gl.drawArrays(gl.POINTS, 0, Math.round(q.rain * 2.4 * L.flakes)); gl.disable(gl.BLEND); }
     const fence = this.fence.on && !this.river; if (fence || this.sparks.nBits || this.sparks.nPuffs) { clock.mark('fight'); if (fence) this.fence.draw(this, T, B); this.sparks.draw(this, T, B, air); }
     clock.mark('glow'); g.use(p.down); let src = T.blur; T.glow.forEach((x, i) => { g.bind(B.glow[i], x.w, x.h); g.tex('tCol', src); g.f4('uStep', 1 / src.w, 1 / src.h, i ? 0 : 1, 0); g.full(); src = x; });
     g.use(p.up); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ZERO); src = T.glow[5]; for (let i = 4; i >= 0; i--) { const x = T.glowUp[i]; g.bind(B.glowUp[i], x.w, x.h); gl.disable(gl.BLEND); g.tex('tCol', T.glow[i]); g.f4('uStep', 0, 0, .45, 0); g.full(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); g.tex('tCol', src); g.f4('uStep', 1 / src.w, 1 / src.h, .75, 0); g.full(); src = x; } gl.disable(gl.BLEND);

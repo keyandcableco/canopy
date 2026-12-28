@@ -15,7 +15,7 @@ export class Forest {
     this.g = g; this.half = half; const gl = g.gl; const f = FRAME + TOOLS, G = f + OUT, P = (name, vs, fs, d = {}, ext = '') => g.program(name, vs, fs, { ...d, ...all, ...more[name] }, ext); this.make = P;
     this.pPlant = P('plant', FRAME + plantVS, G + plantFS, {}, MD); this.pPlantS = P('plant shadow', FRAME + plantVS, FRAME + plantFS, { SHADOW: 1 }, MD);
     this.pBark = P('bark', FRAME + gridVS, G + barkFS, {}, MD); this.pGround = P('ground', FRAME + gridVS, G + groundFS, { GROUND: 1 }, MD); this.pSolidS = P('solid shadow', FRAME + gridVS, solidFS, { SHADOW: 1 }, MD);
-    this.pFall = P('falling', FRAME + fallVS, G + fallFS); this.pLitter = P('litter', FRAME + litterVS, G + litterFS);
+    this.pFall = P('falling', FRAME + fallVS, G + fallFS); this.pLitter = P('litter', FRAME + litterVS, G + litterFS); this.dBark = this.pBark; this.dGround = this.pGround; this.dPlant = this.pPlant;      // d: the ones this world is drawn with (suit)
     this.uDraw = uDraw || g.ubo('Draws', MAXD * 16); this.draws = new Uint32Array(MAXD * 4); this.empty = g.empty;
     this.counts = new Int32Array(MAXD); this.offs = new Int32Array(MAXD); this.insts = new Int32Array(MAXD); this.nDraw = 0;
     this.lists = [0, 1, 2].map(() => g.texture(LISTW, LISTH, 'r32ui')); this.li = 0; this.list = new Uint32Array(LISTW * LISTH); this.tmpB = new Uint16Array(LISTW * LISTH); this.tmpL = new Uint32Array(LISTW * LISTH); this.tris = 0; this.calls = 0; this.gl = gl;
@@ -25,10 +25,16 @@ export class Forest {
   setAssets(A) { this.A = A; }
 
   // ---- once: the jungle's numbers onto the card
-  // rock: the ground of this world stands up in walls. Its shader is made the first time that is so
-  walled(rock) { this.rock = rock; if (rock) this.pRock ||= this.make('ground rock', FRAME + gridVS, FRAME + TOOLS + OUT + groundFS, { GROUND: 1, ROCK: 1 }, MD); }
+  // what this world needs of the shaders beyond the plain jungle. rock: its ground stands up in walls; stone: some of its bark is masonry (layers from 6); snow: winter. Each mix of them is made the first
+  // time a world asks for it, so the jungle is drawn by the programs it always had and pays for none of this
+  suit({ rock = false, stone = false, snow = false }) {
+    const G = FRAME + TOOLS + OUT, S = snow ? { SNOW: 1 } : {}, n = snow ? ' snow' : '', V = this.suits ||= {}, W = this.want = { rock };      // (worn from setWorld on: until then the old world is still drawn)
+    W.dBark = stone || snow ? V['bark' + stone + snow] ||= this.make((stone ? 'stone' : 'bark') + n, FRAME + gridVS, G + barkFS, { ...S, ...(stone ? { STONE: 1 } : {}) }, MD) : this.pBark;
+    W.dGround = rock || snow ? V['ground' + rock + snow] ||= this.make('ground' + (rock ? ' rock' : '') + n, FRAME + gridVS, G + groundFS, { GROUND: 1, ...S, ...(rock ? { ROCK: 1 } : {}) }, MD) : this.pGround;
+    W.dPlant = snow ? V.plant ||= this.make('plant snow', FRAME + plantVS, G + plantFS, S, MD) : this.pPlant;
+  }
   setWorld(J, { density = 1 } = {}) {
-    const { g, gl, A } = this; this.free(); this.J = J; this.density = density;
+    const { g, gl, A } = this; this.free(); this.J = J; this.density = density; Object.assign(this, this.want);
     this.bark = this.packBark(J.bark); this.ground = this.packGround(J.ground); this.packItems(J.items);
   }
   free() { const { gl, g } = this; if (!this.J) return; this.J = null; for (const o of [this.bark, this.ground]) { gl.deleteVertexArray(o.vao); o.bufs.forEach(b => gl.deleteBuffer(b)); } g.drop(this.items, this.ground.hT, this.ground.mT); }
@@ -138,17 +144,18 @@ export class Forest {
   multiI(n) { this.g.multi.multiDrawElementsInstancedWEBGL(this.gl.TRIANGLES, this.counts, 0, this.gl.UNSIGNED_INT, this.offs, 0, this.insts, 0, n); }
 
   // the G-buffer pass. eye: [x,y,z], vp: the drawn view-projection, reach: how far anything is drawn
+  // (this.sky: the volume of open sky, which only the winter programs read, to know where no snow fell. The stage hands it over)
   draw(eye, vp, reach, clock) {
     const { g, gl, A } = this, sx = eye[0] < 0 ? -1 : 1, sz = eye[2] < 0 ? -1 : 1; this.tris = 0; this.calls = 0; this.frustum(vp);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-    clock.mark('bark'); this.pushSolid(this.bark, this.see(this.bark, eye, sx, sz, reach), 1e9); this.sendDraws(); g.use(this.pBark); this.surfaces(); gl.bindVertexArray(this.bark.vao); this.multi(this.nDraw);
-    clock.mark('plants'); this.choose(eye, sx, sz, reach); this.sendDraws(); const list = this.sendList(this.nPlants); g.use(this.pPlant); g.tex('tItem', this.items); g.tex('tList', list); g.tex('tPlant', A.plant); g.tex('tPlantN', A.plantN); gl.bindVertexArray(A.vao); this.multiI(this.nDraw);
+    clock.mark('bark'); this.pushSolid(this.bark, this.see(this.bark, eye, sx, sz, reach), 1e9); this.sendDraws(); g.use(this.dBark); this.surfaces(); const sky = this.sky; if (sky) g.tex('tSky', sky); gl.bindVertexArray(this.bark.vao); this.multi(this.nDraw);
+    clock.mark('plants'); this.choose(eye, sx, sz, reach); this.sendDraws(); const list = this.sendList(this.nPlants); g.use(this.dPlant); g.tex('tItem', this.items); g.tex('tList', list); g.tex('tPlant', A.plant); g.tex('tPlantN', A.plantN); if (sky) g.tex('tSky', sky); gl.bindVertexArray(A.vao); this.multiI(this.nDraw);
     if (this.litter) { clock.mark('litter'); const G = this.ground; g.use(this.pLitter); g.tex('tH', G.hT); g.tex('tMix', G.mT); g.tex('tNoise', A.noise); g.f4('uGrid', ...G.grid); gl.bindVertexArray(this.empty); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, 84 * 84 * this.litter); }
-    clock.mark('ground'); this.pushSolid(this.ground, this.see(this.ground, eye, sx, sz, Math.min(reach, 140)), 55 * 55); this.sendDraws(); g.use(this.rock ? this.pRock : this.pGround); this.surfaces(); gl.bindVertexArray(this.ground.vao); this.multi(this.nDraw);
+    clock.mark('ground'); this.pushSolid(this.ground, this.see(this.ground, eye, sx, sz, Math.min(reach, 140)), 55 * 55); this.sendDraws(); g.use(this.dGround); this.surfaces(); if (sky) g.tex('tSky', sky); gl.bindVertexArray(this.ground.vao); this.multi(this.nDraw);
     if (this.fall) { g.use(this.pFall); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, this.fall * 6); }
     gl.bindVertexArray(null);
   }
-  surfaces() { const { g, A } = this; g.tex('tSurf', A.surf); g.tex('tSurfN', A.surfN); g.tex('tNoise', A.noise); g.tex('tMoss', A.moss); const t = A.tile, u = this.g.P.u.uTile; if (u) this.gl.uniform4fv(u, this.tiles ||= new Float32Array([...t, 1, 1].slice(0, 8))); }
+  surfaces() { const { g, A } = this; g.tex('tSurf', A.surf); g.tex('tSurfN', A.surfN); g.tex('tNoise', A.noise); g.tex('tMoss', A.moss); const t = A.tile, u = this.g.P.u.uTile; if (u) this.gl.uniform4fv(u, this.tiles ||= new Float32Array([...t, 1, 1, 1, 1].slice(0, 12))); }
 
   // once: everything into the sun map (already bound by the caller)
   drawShadow(level) {

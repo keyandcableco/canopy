@@ -16,7 +16,8 @@ T0 = time.time(); say = lambda *a: print(f'{time.time() - T0:6.1f}s', *a, flush=
 SUN = np.array([.42, 1, -.66]) / np.linalg.norm([.42, 1, -.66])                                       # js/const.js
 # metres one repeat covers; how dark and how colourful next to the scan (these woods are wet and shaded, the scans are not)
 SURF = {'bark_brown_02': (1.5, (.86, .84, .80), .95), 'japanese_camphor_bark': (1.3, (.42, .43, .40), .75), 'bark_willow_02': (1.6, (.52, .53, .50), .85), 'forest_leaves_02': (2.0, (.46, .44, .38), .62), 'forest_ground_04': (2.2, (.62, .56, .46), .95), 'brown_mud_leaves_01': (2.2, (.62, .66, .56), .80),
-        'rock_face_03': (2.7, (.60, .64, .66), .55), 'mossy_rock': (3.0, (.66, .68, .58), .72)}
+        'rock_face_03': (2.7, (.60, .64, .66), .55), 'mossy_rock': (3.0, (.66, .68, .58), .72),
+        'snow_02': (2.0, (.96, .97, 1.0), .9), 'large_sandstone_blocks_01': (3.0, (.62, .62, .58), .7), 'concrete_layers_02': (2.6, (.60, .61, .60), .7)}       # winter ground; the stone of the old temple; the concrete of the works
 
 
 def write(path, data):

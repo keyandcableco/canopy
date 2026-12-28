@@ -1,7 +1,8 @@
-// node tools/test-fly.mjs [physics | game]: flies the quad without a screen.
-//   physics   the craft with two, three and four blades against what a quad of this size does (the checks of Sky Sticks' tools/test-physics.mjs), and the seven-inch of the river
+// node tools/test-fly.mjs [physics | game] [--arena id] [--plain]: flies the quad without a screen.
+//   physics  the craft with two, three and four blades against what a quad of this size does (the checks of Sky Sticks' tools/test-physics.mjs), and the seven-inch of the river
 //   game      js/fly/flight.js in the real jungle (js/grow; the grey stand-in with --plain): a robot threads the windows, crashes, leaves the area, falls in the water,
 //             the chase camera stays out of the trunks, and ten minutes of random sticks leave no bad number
+//             --arena id: in another arena of js/grow/arenas.js. In a winter one the stream is ice: no water to fall into, so it lands there instead, and that has to hold
 // Exit code 1 if anything fails.
 import fs from 'node:fs';
 import { CRAFT, CRUISER } from '../js/fly/craft-spec.js';
@@ -15,7 +16,7 @@ import { Racer, loopLine, nearestOn } from '../js/fly/course.js';
 import { PLAY, SEED } from '../js/const.js';
 const NB = [], NV = [0, 0, 0], clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 
-const DT = 1 / 1000, D = 180 / Math.PI, args = process.argv.slice(2), only = args.find(a => !a.startsWith('-')); let fails = 0;
+const DT = 1 / 1000, D = 180 / Math.PI, args = process.argv.slice(2), arena = args.includes('--arena') ? args[args.indexOf('--arena') + 1] : 'jungle', only = args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--arena'); let fails = 0;
 const S0 = { roll: 0, pitch: 0, yaw: 0, thr: 0.5 };
 const ok = (name, v, lo, hi, unit = '') => { const good = v >= lo && v <= hi; if (!good) fails++; console.log(`  ${good ? 'ok  ' : 'FAIL'} ${name.padEnd(46)} ${v.toFixed(3).padStart(9)} ${unit.padEnd(6)} (${lo} to ${hi})`); };
 const yes = (name, v, x = '') => { if (!v) fails++; console.log(`  ${v ? 'ok  ' : 'FAIL'} ${name}${x !== '' ? ': ' + x : ''}`); };
@@ -62,7 +63,8 @@ function cruiser() {
 // ---------------------------------------------------------------- the flight in the jungle
 async function jungle() {
   const root = new URL('..', import.meta.url).pathname; if (args.includes('--plain') || !fs.existsSync(root + 'js/grow/index.js')) { console.log('\nin the grey stand-in forest'); return (await import('../js/fly/stand-in.js')).growJungle({ seed: SEED }); }
-  const file = root + 'assets/assets.json', meshes = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).meshes : {}, t = performance.now(), J = await (await import('../js/grow/index.js')).growJungle({ seed: SEED, meshes }); console.log(`\nin the jungle: seed ${SEED}, grown in ${((performance.now() - t) / 1000).toFixed(1)} s, ${J.solids.n} solids, ${J.windows.length} windows`); return J;
+  const file = root + 'assets/assets.json', meshes = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).meshes : {}, t = performance.now(), A = (await import('../js/grow/arenas.js')).ARENAS[arena]; if (!A) throw new Error(`no arena "${arena}": js/grow/arenas.js has the names`);
+  const J = await (await import('../js/grow/index.js')).growJungle({ seed: SEED, meshes, arena }); console.log(`\nin ${arena === 'jungle' ? 'the jungle' : `the arena "${A.name}"`}: seed ${SEED}, grown in ${((performance.now() - t) / 1000).toFixed(1)} s, ${J.solids.n} solids, ${J.windows.length} windows`); return J;
 }
 const F = 1 / 60, rest = o => Object.assign(o.st, S0), fly = (f, sec, each) => { const n = Math.round(sec / F); for (let i = 0; i < n; i++) { if (each && each(i * F) === false) return; f.step(F); } };
 // a robot on the tour's line in Easy, from point `at` of it
@@ -87,7 +89,12 @@ async function game() {
   { const f = new Flight(J, { flight: 'easy', sprung: true }); f.home = { p: [0, f.top - 6, PLAY - 12], yaw: Math.PI, t: 0 }; f.start(); let mid = 0, out = null; f.on = { crash: w => { out = w; } }; fly(f, 12, () => { if (f.state === 'fly') f.st.pitch = 1; if (f.signal > 0.3 && f.signal < 0.7) mid++; return f.state === 'fly' || f.state === 'hang' && !out || f.state === 'lost'; }); yes('leaving the area loses the video', out === 'range', out); yes('  and fades it first', mid > 10, mid + ' frames'); ok('  put back inside', Math.hypot(f.quad.p[0], f.quad.p[2]), 0, PLAY, 'm'); }
   // 4. water
   { let w = null; for (let x = -PLAY * 0.8; x < PLAY * 0.8 && !w; x += 1.5) for (let z = -PLAY * 0.8; z < PLAY * 0.8; z += 1.5) if (J.height(x, z) < J.waterY - 0.12 && !pathIn([x, J.waterY + 0.7, z], 0.5)) { w = [x, J.waterY + 0.7, z]; break; }
-    if (!w) yes('there is water to fall into', false); else { const f = new Flight(J, { flight: 'easy', sprung: true }); f.home = { p: w, yaw: 0, t: 0 }; f.start(); let out = null; f.on = { crash: c => { out = c; } }; fly(f, 6, () => { f.st.thr = 0; return !out; }); yes('water loses the video', out === 'water', out); } }
+    if (J.winter) {      // ice: let it sink onto the stream with the stick down, then drop it from 0.9 m with the motors idling. It must lie on the ice, whole, and no water may be told
+      console.log('  winter: "there is water to fall into" is left out, the stream is ice'); if (!w) yes('there is ice to land on', false); else for (const [drop, name] of [[0, 'a landing on the ice holds'], [1, 'a drop onto the ice from 0.9 m holds']]) {
+        const f = new Flight(J, { flight: drop ? 'acro' : 'easy', sprung: true }), mats = {}; f.home = { p: drop ? [w[0], J.waterY + 0.9 + 0.1, w[2]] : w, yaw: 0, t: 0 }; f.start(); let out = null, low = 9; f.on = { crash: c => { out = out || c; }, hit: (v, mat) => { mats[mat] = (mats[mat] || 0) + 1; } }; fly(f, 6, () => { f.st.thr = 0; low = Math.min(low, f.quad.p[1] - J.waterY); return !out; });
+        yes(name, !out && f.state === 'fly' && low > -0.02 && f.quad.p[1] - J.waterY < 0.2 && f.quad.contact > 0, `${out ? 'ended by ' + out : 'no crash'}, lowest ${low.toFixed(3)} m over the ice, lies ${(f.quad.p[1] - J.waterY).toFixed(3)} m over it, touched ${JSON.stringify(mats)}`); if (drop) yes('  and it is heard as ice', mats.ice > 0 && !mats.ground, JSON.stringify(mats));
+      }
+    } else if (!w) yes('there is water to fall into', false); else { const f = new Flight(J, { flight: 'easy', sprung: true }); f.home = { p: w, yaw: 0, t: 0 }; f.start(); let out = null; f.on = { crash: c => { out = c; } }; fly(f, 6, () => { f.st.thr = 0; return !out; }); yes('water loses the video', out === 'water', out); } }
   // 5. a real throttle: it hangs until the stick is at the hover
   { const f = new Flight(J, { flight: 'level', radio: true }); f.st.thr = 0; fly(f, 2); yes('Angle on a radio waits for the throttle', f.state === 'hang'); const h = f.hoverStick(); f.st.thr = h + 0.03; fly(f, 0.1); yes('  and lets go at the hover', f.state === 'fly', 'stick ' + h.toFixed(2)); const y = f.quad.p[1]; fly(f, 1, () => { f.st.thr = f.hoverStick(); }); ok('  without a drop', Math.abs(f.quad.p[1] - y), 0, 0.4, 'm'); }
   // 6. ten minutes of random sticks in every mode and with every propeller

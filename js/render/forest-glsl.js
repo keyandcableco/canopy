@@ -33,6 +33,14 @@ mat3 frameOf(vec3 n, vec3 p, vec2 uv) {      // tangent frame from how position 
   vec3 a = dFdx(p), b = dFdy(p); vec2 c = dFdx(uv), d = dFdy(uv); vec3 u = cross(b, n), v = cross(n, a), t = u * c.x + v * d.x, w = u * c.y + v * d.y; float m = inversesqrt(max(max(dot(t, t), dot(w, w)), 1e-12)); return mat3(t * m, w * m, n);
 }
 vec3 bump(vec2 xy, float k) { vec2 s = (xy * 2. - 1.) * vec2(k, -k); return vec3(s, sqrt(max(0., 1. - dot(s, s)))); }
+#ifdef SNOW
+// winter (the programs of a snowed-in world only). Snow lies where it could fall: not under a roof or in a room, which the jungle's volume of open sky knows (0 there, well above it under any tree); through a door it drifts in a metre or two
+uniform sampler3D tSky; float fell(vec3 p) { return smoothstep(.03, .08, textureLod(tSky, (fold(p) + vec3(0., .7, 0.) - uVolO.xyz) * uVolS.xyz, 0.).r); }
+float lump(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1., 0.), vec2(127.1, 311.7)), dot(i + vec2(0., 1.), vec2(127.1, 311.7)), dot(i + 1., vec2(127.1, 311.7)))) * 43758.5453); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+#else
+#define fell(p) 1.
+#define lump(p) .5
+#endif
 `;
 
 // one instance: position, scale | quaternion | tint, occlusion, height of its clump, a random number
@@ -94,11 +102,21 @@ void main() {
   float leaf = step(.02, trans), dry = clamp(-vFlat.y * .8 + (fract(rnd * 7.7) - .5) * .7, -1., 1.); vec3 gray = vec3(lum(c));
   c = mix(c, mix(mix(gray, c, .85) * vec3(.80, .93, .82), mix(gray, c, .75) * vec3(1.38, 1.10, .62), dry * .5 + .5), leaf * .8); c *= mix(1., .72 + .56 * fract(rnd * 3.3), leaf * .8);
   // rain got here a few hours ago: some leaves still wet
-  float wet = smoothstep(.25, .8, fract(rnd * 5.1)); float rough = mix(m.a, m.a * .55, wet * leaf * .8);
-  put(c, vC.x * vC.y, n, clamp(rough, .16, 1.), trans);
+  float wet = smoothstep(.25, .8, fract(rnd * 5.1)); float rough = mix(m.a, m.a * .55, wet * leaf * .8), occ = vC.x * vC.y;
+  if (WINTER > 0.) {
+    // snow lies on the side of a leaf that looks up (g: the side we see), not quite to its edge; on rocks and logs it caps what faces up. The green that is left is dull and cold, and a leaf that
+    // carries snow lets little light through: from below the crowns are dark
+    // (in lumps: a leaf that lies level is white all over, one that hangs keeps a few and shows its green)
+    float top = normalize(g).y, lumps = lump(vUV * 26. + rnd * 31.) * .65 + lump(vUV * 61. + rnd * 7.) * .35, open = fell(vP.xyz);
+    float lie = leaf > 0. ? top * 1.25 - .2 + (lumps - .5) * .9 + (fract(rnd * 9.1) - .5) * .35 - (1. - d.a) * 1.3 : n.y * .85 + top * .4 - .12 + (lumps - .5) * .3, s = smoothstep(.30, .50, lie) * WINTER * open;
+    c = mix(c, mix(vec3(lum(c)), c, .55) * vec3(.58, .70, .66), leaf * WINTER); trans *= 1. - .8 * WINTER * leaf * smoothstep(.15, .6, abs(top)) * open;
+    c = mix(c, vec3(.80, .84, .90) * (.80 + .28 * lumps), s); rough = mix(rough, .8, s); n = normalize(mix(n, normalize(normalize(g) + vec3(0., .5, 0.)), s * .6)); trans = mix(trans, .34, s); occ = mix(occ, 1., s * .5);
+  }
+  put(c, occ, n, clamp(rough, .16, 1.), trans);
 }
 #endif`;
 
+// what people built is bark too: with STONE the layers from 6 on are masonry and rock; without, the bark shader is the one the jungle always had
 // bark and ground share a layout: position, normal, uv (or nothing), four bytes
 export const gridVS = /* glsl */`
 layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aNor; layout(location = 2) in vec2 aUV; layout(location = 3) in vec4 aCol;
@@ -135,8 +153,8 @@ void main() {
 export const solidFS = /* glsl */`void main() {}`;
 
 const SURF = /* glsl */`
-uniform sampler2DArray tSurf, tSurfN; uniform sampler2D tNoise, tMoss; uniform vec4 uTile[2];      // metres one repeat covers, per layer
-float tileOf(int l) { return l < 4 ? uTile[0][l] : uTile[1][l - 4]; }
+uniform sampler2DArray tSurf, tSurfN; uniform sampler2D tNoise, tMoss; uniform vec4 uTile[3];      // metres one repeat covers, per layer
+float tileOf(int l) { return l < 4 ? uTile[0][l] : l < 8 ? uTile[1][l - 4] : uTile[2][l - 8]; }
 struct Mat { vec3 c; float h; vec2 n; float r, ao; };
 `;
 export const barkFS = /* glsl */`
@@ -144,25 +162,59 @@ flat in float vLayer; in vec3 vP, vN; in vec2 vUV; in vec4 vC;
 ${SURF}${PER}
 void main() {
   fade(vP);
-  int l = int(vLayer + .5); vec2 uv = vUV / tileOf(l); 
-  // two copies of the scan, shifted, swapped in ragged patches along the relief: no two metres of trunk alike
-  float pick = texture(tNoise, vUV * vec2(.17, .23) + vLayer * .19).b; vec2 dx = dFdx(uv), dy = dFdy(uv); vec3 at = vec3(uv, vLayer), at2 = vec3(uv + vec2(.37, .61), vLayer); vec4 d = textureGrad(tSurf, at, dx, dy), d2 = textureGrad(tSurf, at2, dx, dy); float sw = smoothstep(-.08, .08, (pick - .5) * 1.4 + (d2.a - d.a) * .5); d = mix(d, d2, sw);
-  vec4 m = mix(textureGrad(tSurfN, at, dx, dy), textureGrad(tSurfN, at2, dx, dy), sw);
+  int l = int(vLayer + .5); vec2 uv = vUV / tileOf(l), dx = dFdx(uv), dy = dFdy(uv); vec4 d, m; vec3 c, n; float wet, e, up;
   vec4 no = texture(tNoise, vUV * vec2(.21, .13) + vLayer * .37), nf = texture(tNoise, vUV * 1.7), n3 = texture(tNoise, vP.xz * PER(.043) + vP.y * .031);
-  vec3 N = normalize(vN), v = uCam.xyz - vP; if (dot(N, v) < 0. && !gl_FrontFacing) N = -N; mat3 F = frameOf(N, vP, vUV);
-  // the same bark again, larger and turned a little, only for its light and dark: hides the repeat
-  float big = lum(textureLod(tSurf, vec3(uv.yx * vec2(.31, -.27) + .4, vLayer), 4.).rgb) / .16; vec3 c = d.rgb * mix(1., clamp(big, .5, 1.8), .4) * mix(.62, 1.25, no.g);
-  c = mix(vec3(lum(c)), c, .62); c *= mix(vec3(1.04, .97, .88), vec3(.88, .98, .92), n3.b);
-  float wet = clamp(vC.b * 1.1 + (no.r - .55) * .8 - d.a * .25, 0., 1.); vec3 n = bump(m.xy, 1.35);
-  // moss: sits on top of things and in the cracks, grows in patches, and thins out in a ragged edge that follows the bark's relief
-  float up = N.y * .5 + .5, mo = vC.g * 1.55 + (no.a - .5) * .9 + (up - .5) * .55 + (nf.g - .5) * .5 - .12; float e = smoothstep(.42, .60, mo - (d.a - .5) * .38);
-  float lichen = smoothstep(.62, .74, n3.r * .6 + nf.r * .45) * (1. - e) * (1. - wet) * .55; c = mix(c, vec3(.30, .33, .25) * (.6 + .7 * nf.a), lichen);
+  vec3 N = normalize(vN), v = uCam.xyz - vP; if (dot(N, v) < 0. && !gl_FrontFacing) N = -N; mat3 F = frameOf(N, vP, vUV); up = N.y * .5 + .5;
+  float pick = texture(tNoise, vUV * vec2(.17, .23) + vLayer * .19).b, tile = tileOf(l);      // (every look that leaves its level to the card stands out here: inside a branch the card would work out the whole branch for every pixel)
+#ifdef STONE
+  if (l < 6) {
+#endif
+    // two copies of the scan, shifted, swapped in ragged patches along the relief: no two metres of trunk alike
+    vec3 at = vec3(uv, vLayer), at2 = vec3(uv + vec2(.37, .61), vLayer); vec4 d2 = textureGrad(tSurf, at2, dx, dy); d = textureGrad(tSurf, at, dx, dy); float sw = smoothstep(-.08, .08, (pick - .5) * 1.4 + (d2.a - d.a) * .5); d = mix(d, d2, sw);
+    m = mix(textureGrad(tSurfN, at, dx, dy), textureGrad(tSurfN, at2, dx, dy), sw);
+    // the same bark again, larger and turned a little, only for its light and dark: hides the repeat
+    float big = lum(textureLod(tSurf, vec3(uv.yx * vec2(.31, -.27) + .4, vLayer), 4.).rgb) / .16; c = d.rgb * mix(1., clamp(big, .5, 1.8), .4) * mix(.62, 1.25, no.g);
+    c = mix(vec3(lum(c)), c, .62); c *= mix(vec3(1.04, .97, .88), vec3(.88, .98, .92), n3.b);
+    wet = clamp(vC.b * 1.1 + (no.r - .55) * .8 - d.a * .25, 0., 1.); n = bump(m.xy, 1.35);
+    // moss: sits on top of things and in the cracks, grows in patches, and thins out in a ragged edge that follows the bark's relief
+    float mo = vC.g * 1.55 + (no.a - .5) * .9 + (up - .5) * .55 + (nf.g - .5) * .5 - .12; e = smoothstep(.42, .60, mo - (d.a - .5) * .38);
+#ifdef STONE
+  } else {
+    // what people built, and rock: one copy only, or the courses would tear; what hides the repeat is weather, in large soft patches. Near by the joints lie deeper than the faces (parallax)
+    bool poured = l == 10; float far = length(v); vec3 at = vec3(uv, vLayer);
+    if (far < 16.) { vec3 t = v / far; vec2 s = vec2(dot(t, F[0]), dot(t, F[1])) / max(dot(t, N), .32) * (poured ? .010 : .040) / tile * smoothstep(16., 9., far); for (int j = 0; j < 2; j++) at.xy = uv + s * (textureGrad(tSurf, at, dx, dy).a - .62); }
+    d = textureGrad(tSurf, at, dx, dy); m = textureGrad(tSurfN, at, dx, dy); n = bump(m.xy, poured ? 1.1 : 1.8);
+    // old stone is not one colour: paler where it dries, darker and greener where water stays; grey and ochre crusts come on top (below)
+    c = d.rgb * mix(.70, 1.22, smoothstep(.2, .8, n3.g * .6 + no.g * .4)) * mix(vec3(1.05, .98, .90), vec3(.90, .98, .93), n3.b) * (poured ? 1.2 : .92);
+    // water runs down from sills and ledges (the blue byte) in streaks, and stands in the joints: dark, and it shines
+    float run = textureGrad(tNoise, vec2(vUV.x * .61 + no.r * .08, vUV.y * .045), dx * tile * vec2(.61, .045), dy * tile * vec2(.61, .045)).a; wet = clamp(vC.b * (.55 + 1.3 * run) + (no.r - .62) * .6 - (d.a - .5) * (poured ? .2 : .7) + (poured ? 0. : .06), 0., 1.);
+    // moss comes in the joints first, then over what faces up: tops, sills, ledges
+    float mo = vC.g * 1.6 + (no.a - .5) * .8 + (up - .5) * 1.25 + (nf.g - .5) * .45 - .14; e = smoothstep(.42, .60, mo - (d.a - .5) * (poured ? .5 : 1.3));
+  }
+#endif
+  if (WINTER > 0.) e *= 1. - .35 * WINTER;      // moss in winter: thinner, and dull (below)
+  float lichen = smoothstep(.62, .74, n3.r * .6 + nf.r * .45) * (1. - e) * (1. - wet) * .55;
+#ifdef STONE
+  if (l >= 6) lichen = smoothstep(.56, .76, n3.r * .7 + no.b * .4 + (d.a - .5) * .25) * (1. - e) * (1. - wet) * .38;      // on stone: crusts in broad pale blotches on the faces, not the bark's small scales
+#endif
+  c = mix(c, vec3(.30, .33, .25) * (.6 + .7 * nf.a), lichen);
   float r = mix(m.a, .34, wet * .75); c *= mix(1., .42, wet);
   // the moss itself: small cushions of fine fronds, dark between them, a few going brown
   vec4 k1 = texture(tMoss, vUV * 2.3), k2 = texture(tMoss, vUV.yx * .83 + .3); float mh = k1.b * (.55 + .45 * k2.b); vec3 mc = mix(vec3(.018, .026, .006), vec3(.092, .128, .026), mh * mh * 1.5) * mix(.6, 1.35, no.b) * mix(.75, 1.2, k1.a); mc = mix(mc, mc * vec3(1.45, 1.05, .8), smoothstep(.5, .85, n3.a) * .7);
   vec2 mg = (k1.xy - .5) * 2. + (k2.yx - .5) * 1.4; vec3 mn = normalize(vec3(mg + n.xy * .3, 1.));
-  c = mix(c, mc, e); n = normalize(mix(n, mn, e)); r = mix(r, .93, e); float ao = mix(m.b, mix(.35, 1., mh), e) * vC.r;
-  put(c, ao, normalize(F * n), clamp(r, .2, 1.), e * .34);
+#ifdef STONE
+  if (l >= 6) mc *= vec3(.74, .80, .74);
+#endif
+  if (WINTER > 0.) mc *= mix(vec3(1.), vec3(.62, .66, .60), WINTER);
+  c = mix(c, mc, e); n = normalize(mix(n, mn, e)); r = mix(r, .93, e); float ao = mix(m.b, mix(.35, 1., mh), e) * vC.r, tr = e * .34; vec3 nw = normalize(F * n);
+  if (WINTER > 0.) {
+    // snow lies on what faces up, deepest in the furrows and on moss, which holds it: a white back on every limb, root and ledge. A trunk stays dark; only its weather side keeps some, driven into the bark
+    vec4 g = textureGrad(tSurfN, vec3(vUV * .9, 8.), dx * tile * .9, dy * tile * .9); float lie = N.y * .85 + nw.y * .3 + (no.a - .5) * .14 + (nf.g - .5) * .12 + vC.g * .15 - (d.a - .5) * .35, stick = (dot(N.xz, vec2(-.62, -.78)) * .5 + .5) * .55 + (.5 - d.a) * (l < 6 ? 1.1 : .5) + (no.b - .5) * .5 + (nf.a - .5) * .2;
+    lie -= smoothstep(9., 30., length(fwidth(N)) / max(length(fwidth(vP)), 1e-5)) * .32;      // (how fast the normal turns is one over the radius: a thin liana holds a thread of snow, not a white pipe)
+    float s = max(smoothstep(.30, .52, lie), smoothstep(.74, .90, stick) * .9 * smoothstep(-.25, .1, N.y)) * WINTER * fell(vP); c *= mix(1., l < 6 ? .74 : .9, WINTER) * (1. - .5 * smoothstep(0., .5, s) * (1. - s));      // (the bark is wet and dark, and darker under the snow's edge: it has some thickness)
+    c = mix(c, vec3(.80, .84, .90) * (.86 + .18 * g.b), s); r = mix(r, .8, s); ao = mix(ao, 1., s * .7); tr = mix(tr, .34, s); nw = normalize(mix(nw, normalize(N + vec3(0., .45, 0.) + F * vec3((g.xy - .5) * .7, 0.)), s));
+  }
+  put(c, ao, nw, clamp(r, .2, 1.), tr);
 }`;
 
 export const groundFS = /* glsl */`
@@ -174,7 +226,9 @@ ${SURF}${PER}
 #define LEAVES x * PER(1. / tileOf(3))
 #define MUD x * PER(1.13 / tileOf(4)) + .18
 #define EARTH x * PER(.91 / tileOf(5)) + .36
+#define DRIFT x * PER(1.07 / tileOf(8)) + .52
 #else
+#define DRIFT x * 1.07 + 5.
 #define REPEATS(l) x /= tileOf(l);
 #define SPAN(m) 1.
 #define LEAVES x
@@ -208,6 +262,10 @@ void main() {
 #if defined(RIVER) || defined(ROCK)
   steep = smoothstep(.80, .60, N.y + (n1.g - .5) * .26 + (n2.r - .5) * .1); if (steep > .99) base = vec3(-9., -9., 0.), floor_ = 1.;
 #endif
+  // winter. How much snow lies here: all over, but none on what is steep, little at the feet of the big trees (the moss byte: there the crowns catch it) and thin at the water's edge; under the ice it ends.
+  // Over 1: so deep that nothing shows through, and what is beneath is not read at all
+  float snow = 0., tr = 0.; vec2 gx = dFdx(x) * PER(.11), gy = dFdy(x) * PER(.11);
+  if (WINTER > 0.) { float dy = vP.y - uUV.z; snow = (1.5 - smoothstep(.50, .95, w.b) * .95 - smoothstep(.45, .02, dy) * .5 + (n0.r - .5) * .3 + (n1.a - .5) * .2) * smoothstep(.52, .76, N.y + (n1.g - .5) * .2) * smoothstep(-.05, .0, dy) * (1. - steep) * WINTER * fell(vP); if (snow > 1.2) base = vec3(-9., -9., 0.), floor_ = 1.; }
   if (base.x + rise.x > floor_) a = lay(3, LEAVES, k); if (base.y + rise.y > floor_) b = lay(4, MUD, k); if (base.z + rise.z > floor_) c = lay(5, EARTH, k);
   float ha = base.x + a.h * rise.x, hb = base.y + b.h * rise.y, hc = base.z + c.h * rise.z, top = max(ha, max(hb, hc)) - .16; vec3 g = max(vec3(ha, hb, hc) - top, 0.); g /= g.x + g.y + g.z;
   // the scans were made in dry daylight; a rainforest floor is darker, browner and wet
@@ -226,10 +284,17 @@ void main() {
   }
 #endif
   float wet = clamp(w.a * 1.25 - .15 + (.5 - h) * .5, 0., 1.); col *= mix(1., .45, wet); r = mix(r, mix(.42, .16, smoothstep(.6, 1., wet)), wet * .9); nn *= 1. - .55 * smoothstep(.7, 1., wet);
-  float under = clamp((uUV.z - vP.y) * 3., 0., 1.); col *= mix(vec3(1.), vec3(.55, .50, .38), under); r = mix(r, .9, under);
+  if (snow > 0.) {
+    // it fills the hollows of what it lies on first. Its own grain from the scan; its drifts are only shading (two more looks at the slow noise say which way they lean), and near by a crystal here and there mirrors the sun
+    Mat s = lay(8, DRIFT, k); float on = smoothstep(0., 1., (snow - .5) * 2. + (.5 - h) * .8), e = .7; vec2 lean = vec2(textureGrad(tNoise, (x + vec2(e, 0.)) * PER(.11) + .3, gx, gy).g, textureGrad(tNoise, (x + vec2(0., e)) * PER(.11) + .3, gx, gy).g) - n1.g;
+    vec3 sc = min(s.c * 2.2, vec3(.93)) * vec3(.97, .99, 1.03) * mix(vec3(.60, .56, .50), vec3(1.), smoothstep(.35, .95, on) * smoothstep(-.02, .30, vP.y - uUV.z + (n2.g - .5) * .2));      // thin snow and the water's edge are dirty
+    col = mix(col, sc, on); r = mix(r, mix(s.r, .78, .5), on); ao = mix(ao, mix(s.ao, 1., .6), on); nn = mix(nn, s.n * 1.5, on); dn = dn * (1. - on) - vec3(lean.x, 0., lean.y) * 1.7 * on; tr = on * .34;
+    float glint = step(.993, fract(sin(dot(floor(x * 160.), vec2(12.9898, 78.233))) * 43758.5453)) * smoothstep(7., 2.5, far) * step(.9, on); if (glint > 0.) { r = mix(r, .13, glint); dn += (vec3(n2.r, .5, n2.a) - .5) * 1.1 * glint; }
+  }
+  float under =clamp((uUV.z - vP.y) * 3., 0., 1.); col *= mix(vec3(1.), vec3(.55, .50, .38), under); r = mix(r, .9, under);
   // world-aligned uv: the tangent frame is simply east and south
   vec3 T = normalize(vec3(1., 0., 0.) - N * N.x), B = normalize(vec3(0., 0., 1.) - N * N.z); vec3 n = normalize(N + (T * nn.x - B * nn.y) * mix(1.15, .5, smoothstep(20., 60., far)) + dn);
-  put(col, mix(ao, 1., .15), n, clamp(r, .12, 1.), 0.);
+  put(col, mix(ao, 1., .15), n, clamp(r, .12, 1.), tr);
 }`;
 
 // a few leaves always on their way down: small quads from nothing but their number

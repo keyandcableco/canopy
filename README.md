@@ -4,7 +4,7 @@ Fly an FPV quad through a jungle, through the gaps that limbs, roots and vines l
 
 ![The title and the river](lab/long-range/pictures/cruise-2026-12-24.jpg)
 
-Five ways to play: a dogfight against one rival, free flight in the same patch of jungle, the journey up the river, a run before a storm, and Cruise.
+Five ways to play: a dogfight against one rival, free flight in the same patch of jungle (or of snowed-in wood, or among the stones of a lost temple), the journey up the river, a run before a storm, and Cruise.
 
 ## Play
 
@@ -53,7 +53,9 @@ First to 3, 5 or 10. The rival comes in three kinds: the Rookie, the Veteran (ge
 - **On a radio without a missile button** the missiles go by themselves too.
 - **Crash within four seconds of being hit** and it counts as shot down. Any other crash costs no point.
 
-**Four arenas**, on the title, in the pause menu and after a fight: the jungle in the morning, the flooded wood by moonlight (water ends a flight), the gorge in a storm (rock between the ways; the hard route goes over it), and the hall of giants in the last sun. Free flight uses the same one.
+**Six arenas**, on the title, in the pause menu and after a fight: the jungle in the morning, the flooded wood by moonlight (water ends a flight), the gorge in a storm (rock between the ways; the hard route goes over it), the winter wood (deep snow, a little of it still falling, and the shell of an old concrete works), the lost temple in the mist (old stone under roots and moss), and the hall of giants in the last sun. Free flight uses the same one.
+
+In the winter wood the stream is frozen: ice does not end a flight, you can land on it and take off again. It is slippery, the snow beside it swallows a bounce. Everywhere else water still ends a flight.
 
 In the pause menu: the rival, what damage does (parts break, or a plain health bar), how many points win, auto-lock, and whether the guns fire by themselves. Rival, damage and points count from the next fight on.
 
@@ -107,12 +109,14 @@ This is about the dogfight and free flight. The area is a circle of 90 metres. F
 
 There are 39 gaps on three routes. The easy one is a loop: the next gap is always in view from the last.
 
+The winter wood has 51 and the lost temple 56, because there some of the gaps are openings in stone: doors, gates and arches of a bridge on the routes, and a dozen and more that belong to no route and count whenever you thread them, in any order: a window high in a tower, a hole in a roof to dive through, a pipe. Stone is as hard as wood. What you see of it is what you hit.
+
 ## Change it
 
 - `DEV.md`: how the parts fit together, and the look to aim for.
 - `js/const.js`: the sun, the size of the jungle, the seed. Another seed is another jungle (`index.html?seed=3`); check it with `node tools/test-grow.mjs --seed 3`.
 - `js/render/stage.js`, `LOOK`: sunlight, mist, exposure, colour.
-- `js/render/lights.js`, `LIGHTS`: the five lights. `js/grow/places.js`, `PLACES`: the places along the river. `js/grow/arenas.js`: the arenas; check one with `node tools/test-grow.mjs --arena gorge`.
+- `js/render/lights.js`, `LIGHTS`: the six lights (the sixth is the winter wood's). `js/grow/places.js`, `PLACES`: the places along the river. `js/grow/arenas.js`: the arenas; check one with `node tools/test-grow.mjs --arena gorge`.
 - `js/fight/fight.js`, `RULES` and `RIVALS`: guns, missiles, and how good each rival is. Check a change with `node tools/test-fight.mjs`.
 - `js/fight/noises.js`, `MIX`: how loud each sound of the fight is.
 - `js/journey/journey.js`, `TUNE`: how big the pack is, how long a lamp takes, when the snow begins. `js/journey/link.js`: how far the picture reaches. Check a change with `node tools/test-journey.mjs`.
@@ -133,6 +137,16 @@ Whole fights between robot pilots, about five minutes:
 
 ```bash
 node tools/test-fight.mjs
+```
+
+Each of the three takes `--arena` with a name from `js/grow/arenas.js`. The winter wood and the lost temple, grown, flown and mapped for the rival, a minute together:
+
+```bash
+node tools/test-grow.mjs --arena snow && node tools/test-fly.mjs game --arena snow && node tools/test-fight.mjs nav --arena snow
+```
+
+```bash
+node tools/test-grow.mjs --arena ruins && node tools/test-fly.mjs game --arena ruins && node tools/test-fight.mjs nav --arena ruins
 ```
 
 The journey: the link, the pack, and a robot lighting three masts (add `--long` for all three stages; about eight minutes):
@@ -167,7 +181,7 @@ node tools/test-run.mjs
 
 ## Where things come from
 
-- Plants, rocks, bark, ground and sky: scans from [Poly Haven](https://polyhaven.com), all CC0 (free for any use). `tools/fetch-scans.py` fetches them, `tools/bake.py` makes `assets/` out of them.
+- Plants, rocks, bark, ground and sky: scans from [Poly Haven](https://polyhaven.com), all CC0 (free for any use). `tools/fetch-scans.py` fetches them, `tools/bake.py` makes `assets/` out of them. The snow (`snow_02`), the temple's stone (`large_sandstone_blocks_01`) and the concrete of the old works (`concrete_layers_02`) are Poly Haven surfaces by Rob Tuytel, CC0 like the rest. The ruins themselves are grown by `js/grow/ruins.js`; none is copied from a real place, a film or a game.
 - The shapes of the limbs round the gaps: 48 real boughs with their side branches, grown with [TreeGen](https://github.com/SamG-Coder/ProcThreeTree) (MIT, `vendor/TREEGEN-LICENSE`) and taken over as lines by `tools/bake-limbs.mjs`.
 - [three.js](https://threejs.org) r160, MIT, in `vendor/`.
 - Flight physics and controller handling: from Sky Sticks (`~/sky-sticks`).

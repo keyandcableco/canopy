@@ -107,11 +107,13 @@ export class Fight {
     const rocket = f.me && !this.autolock; if (missile && (f.locked || rocket && f.cool < 0.5 && !(this.t - f.sentT < 0.6)) && f.missiles > 0) { f.sentT = this.t; f.missiles--; f.lock = 0; f.locked = false; f.lockT = 0; if (!f.me) this.gapT = this.t; const m = { by: f, at: f.other, p: [f.p[0], f.p[1] - 0.12, f.p[2]], d: [...f.gun], v: 6, top: f.me ? 17 : L.missile, age: 0, i: -1, rocket, snag: null, dead: false, eta: 9 }; this.missiles.push(m); this.say({ is: 'launch', who: f, m }); }
   }
 
+  // what a round went into at p, for its dust and its sound: 'ground' (in winter 'snow', or 'ice' over the stream), 'stone' (masonry) or 'wood' (all else)
+  struck(p) { const J = this.J, h = J.height(p[0], p[2]); if (p[1] - (J.winter ? Math.max(h, J.waterY) : h) < 0.14) return !J.winter ? 'ground' : h < J.waterY ? 'ice' : 'snow'; this.S.near(p[0], p[1], p[2], 0.15, NEAR); for (const s of NEAR) if (s.mat === 'stone' && !s.off && Solids.push(s, p[0], p[1], p[2], 0.12, N) > 0) return 'stone'; return 'wood'; }
   flyRounds(d) {
     const L = this.rounds, G = RULES.gun; for (let i = L.length - 1; i >= 0; i--) {
       const b = L[i], v = b.v, sp = Math.hypot(v[0], v[1], v[2]), len = sp * d, u = U; u[0] = v[0] / sp; u[1] = v[1] / sp; u[2] = v[2] / sp; const wall = this.S.ray(b.p[0], b.p[1], b.p[2], u[0], u[1], u[2], len, true, true), go = Math.min(len, wall), o = b.by.other; b.age += d; let gone = b.age > G.life;
       if (!o.out && o.flight.state !== 'hang') { let k = 0; for (let j = 0; j < 3; j++) k += (o.p[j] - b.p[j]) * u[j]; k = clamp(k, 0, go); const x = b.p[0] + u[0] * k - o.p[0], y = b.p[1] + u[1] * k - o.p[1], z = b.p[2] + u[2] * k - o.p[2], r = o.r + (b.by.me ? 0.1 : 0.04); if (x * x + y * y + z * z < r * r) { b.by.hits++; this.hurt(o, G.hurt * (b.by.me ? 1 : this.rival.hurt), [o.p[0] + x, o.p[1] + y, o.p[2] + z], b.by, 'gun'); gone = true; } }
-      for (let j = 0; j < 3; j++) b.p[j] += u[j] * go; if (!gone && wall < len) { gone = true; this.say({ is: 'strike', p: [...b.p], d: [...u], who: b.by }); } if (gone) { L.splice(i, 1); this.spare.push(b); }
+      for (let j = 0; j < 3; j++) b.p[j] += u[j] * go; if (!gone && wall < len) { gone = true; this.say({ is: 'strike', p: [...b.p], d: [...u], who: b.by, mat: this.struck(b.p) }); } if (gone) { L.splice(i, 1); this.spare.push(b); }
     }
   }
 

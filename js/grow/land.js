@@ -67,7 +67,7 @@ export class Land {
     return [Math.sqrt(best), this.sw[bi]];
   }
   raw(x, z) { const { n2 } = this.nz, [d, w] = this.stream(x, z), A = this.arena; if (A) return this.other(x, z, d, w, A); return carve(n2, x, z, hills(n2, x, z) + 3.4 * smooth(84, 124, Math.hypot(x, z)), d, w); }          // the rim rises, so the end of the patch is never on the skyline
-  other(x, z, d, w, A) { let h = hills(this.nz.n2, x, z, A.relief); if (A.flood) h = h * 0.62 - 3.5; return carve(this.nz.n2, x, z, h + 3.4 * smooth(84, 124, Math.hypot(x, z)), d, w); }
+  other(x, z, d, w, A) { let h = hills(this.nz.n2, x, z, A.relief); if (A.flood) h = h * 0.62 - 3.5; h = carve(this.nz.n2, x, z, h + 3.4 * smooth(84, 124, Math.hypot(x, z)), d, w); if (A.winter) h += smooth(0.15, 1.3, h) * (0.24 * this.nz.n2(x / 6.5 + 11, z / 9) + 0.1 * this.nz.n2(x / 2.4, z / 2.4 + 5) + 0.12); return h; }          // (winter: drifts, not on the ice)
   // rock, `high` metres of it, wherever there is no stream and no way: a net of canyons. ways: the routes that run along their bottoms, each a closed line of points [x, z]
   rock(high, ways) {
     const { n2 } = this.nz, C = 8, G = new Map(), key = (a, b) => a * 4096 + b, cell = v => Math.floor((v + EDGE) / C) + 4; for (const W of ways) W.forEach((p, i) => { const q = W[(i + 1) % W.length], k = key(cell(p[0]), cell(p[1])); (G.get(k) || G.set(k, []).get(k)).push([p[0], p[1], q[0] - p[0], q[1] - p[1]]); });

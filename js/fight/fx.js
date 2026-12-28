@@ -1,5 +1,6 @@
 // Canopy — js/fight/fx.js: what a fight looks like. Hears about it through event(e), moves sparks, smoke, splinters and wreckage, and hands them with a few short-lived
 // lights to the renderer (js/render/sparks.js, flash.js, fence.js draw them). Works only with arrays of fixed size: nothing is made in the middle of a fight.
+// What flies off depends on what was hit (face()): bark and pale splinters off wood, grey grit and dust off masonry (solids of mat 'stone'), earth off the ground; white off snow and ice in winter (J.winter).
 // You are warm (amber), the rival is cold (cyan). In free flight only the fence at the edge of the area is left.
 import * as THREE from 'three';
 import { Solids, qrot } from '../fly/collide.js';
@@ -16,6 +17,7 @@ export const LOOKS = {
   smokeFrom: 65, mineFrom: 45                                                 // hull below which the rival smokes, and you
 };
 const HOT = [1.0, 0.33, 0.055], ICE = [0.34, 0.74, 1.0], WHITE = [1.0, 0.86, 0.68], BARK = [0.30, 0.19, 0.105], PALE = [0.46, 0.33, 0.20], EARTH = [0.075, 0.05, 0.032], LEAF = [0.040, 0.066, 0.016], SOOT = [0.075, 0.070, 0.066], GREY = [0.40, 0.40, 0.40], DUST = [0.30, 0.25, 0.18], MUD = [0.17, 0.125, 0.085], TRAIL = [0.46, 0.46, 0.46], PLATE = [0.05, 0.055, 0.06], BLAST = [0.15, 0.142, 0.135], FUME = [0.15, 0.14, 0.13];
+const STONE = [0.30, 0.285, 0.26], GRIT = [0.50, 0.48, 0.44], ASH = [0.42, 0.41, 0.39], SNOW = [0.80, 0.84, 0.90], FROST = [0.62, 0.72, 0.84];      // masonry: chips, the pale inside of them, its dust; snow; splinters of ice
 const PS = 26, BS = 20, R = Math.random, rr = (a, b) => a + (b - a) * Math.random(), clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2;
 const A = [0, 0, 0], B = [0, 0, 0], N = [0, 1, 0], D = [0, 0, 0], NEAR = [], M4 = new THREE.Matrix4(), Q1 = new THREE.Quaternion(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), AHEAD = new THREE.Vector3(0, 0, -1), ONE = new THREE.Vector3(1, 1, 1), NIL = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -46,11 +48,14 @@ export class FightFx {
   lamp(p, c, i, a, j, b, reach, wide) { let l = this.lamps[0], low = 1e9; for (const x of this.lamps) { const v = x.on ? x.i * Math.exp(-x.t / x.a) + x.j * Math.exp(-x.t / x.b) : -1; if (v < low) { low = v; l = x; } } l.on = true; for (let k = 0; k < 3; k++) { l.p[k] = p[k]; l.c[k] = c[k]; } l.i = i; l.a = a; l.j = j; l.b = b; l.reach = reach; l.wide = wide; l.t = 0; }
   flare(p, size, c, bright, life, v = null) { this.bit(BIT.glow, p[0], p[1], p[2], v ? v[0] : 0, v ? v[1] : 0, v ? v[2] : 0, life, size, c, bright, 0, 0, 1); }
 
-  // which way the surface faces where something hit it: the ground's slope or the side of a limb
+  // which way the surface faces where something hit it: the ground's slope or the side of a limb. And what it is: 'ground', 'wood', 'leafy' (wood among leaves), 'stone' (masonry);
+  // in winter the ground is 'snow', or 'ice' over the stream, which lies level
   face(p, d) {
-    const S = this.J.solids, h = this.J.height(p[0], p[2]); if (p[1] - h < 0.14) { const e = 0.3; N[0] = h - this.J.height(p[0] + e, p[2]); N[1] = e; N[2] = h - this.J.height(p[0], p[2] + e); const l = Math.hypot(N[0], N[1], N[2]); for (let i = 0; i < 3; i++) N[i] /= l; return 'ground'; }
-    S.near(p[0], p[1], p[2], 0.15, NEAR); let best = 0, soft = false; for (const s of NEAR) { if (s.off) continue; if (s.mat === 'leaf') { soft = true; continue; } const k = Solids.push(s, p[0], p[1], p[2], 0.12, A); if (k > best) { best = k; N[0] = A[0]; N[1] = A[1]; N[2] = A[2]; } } if (!best) for (let i = 0; i < 3; i++) N[i] = -d[i]; return soft ? 'leafy' : 'wood';
+    const J = this.J, S = J.solids, h = J.height(p[0], p[2]), w = J.winter; if (w && h < J.waterY && p[1] - J.waterY < 0.14) { N[0] = N[2] = 0; N[1] = 1; return 'ice'; } if (p[1] - h < 0.14) { const e = 0.3; N[0] = h - J.height(p[0] + e, p[2]); N[1] = e; N[2] = h - J.height(p[0], p[2] + e); const l = Math.hypot(N[0], N[1], N[2]); for (let i = 0; i < 3; i++) N[i] /= l; return w ? 'snow' : 'ground'; }
+    S.near(p[0], p[1], p[2], 0.15, NEAR); let best = 0, soft = false, stone = false; for (const s of NEAR) { if (s.off) continue; if (s.mat === 'leaf') { soft = true; continue; } const k = Solids.push(s, p[0], p[1], p[2], 0.12, A); if (k > best) { best = k; stone = s.mat === 'stone'; N[0] = A[0]; N[1] = A[1]; N[2] = A[2]; } } if (!best) for (let i = 0; i < 3; i++) N[i] = -d[i]; return stone ? 'stone' : soft ? 'leafy' : 'wood';
   }
+  // is there masonry within r of p (a burst throws stone instead of splinters)
+  stony(p, r) { this.J.solids.near(p[0], p[1], p[2], r, NEAR); for (const s of NEAR) if (s.mat === 'stone' && !s.off && Solids.push(s, p[0], p[1], p[2], r, A) > 0) return true; return false; }
 
   // ---------------------------------------------------------------- what happens
   event(e) {
@@ -58,14 +63,14 @@ export class FightFx {
     switch (e.is) {
       case 'begin': this.clear(); this.ft = 0; break;
       case 'round': this.fire(f, e.b); break;
-      case 'strike': this.strike(e.p, e.d, cold); break;
+      case 'strike': this.strike(e.p, e.d, cold); break;      // e.mat says the same as face() finds, without the leaves: that one is for the sound
       case 'hurt': this.hurt(e); break;
       case 'shield': this.flare(e.p, 0.55, cold ? ICE : WHITE, 5, 0.16, f.v); this.spray(e.p, UP, 5, 2, 6, 0.2, 0.005, cold ? ICE : WHITE, 14, f.v); break;
       case 'jam': if (f.me) for (let i = 0; i < 5; i++) { this.muzzle(f, i & 1, A); this.puff(A[0], A[1], A[2], f.v[0] * 0.8 + rr(-0.2, 0.2), f.v[1] * 0.8 + 0.3, f.v[2] * 0.8 + rr(-0.2, 0.2), 0.9, 0.025, 0.16, 0.25, 0, 0, GREY, HOT, 2, 0.4); } break;
       case 'launch': this.launch(e.m, f); break;
       case 'shaken': { const m = e.m; this.spray(m.p, m.d, 8, 2, 7, 0.35, 0.006, cold ? ICE : WHITE, 16); break; }
       case 'boom': { const m = e.m; this.burst(e.p, m.d, m.by.me ? 0 : 1, e.why === 'spent' ? 0.7 : 1, e.why); break; }
-      case 'knock': if (e.v > 1.5 && e.p) { this.face(e.p, UP); this.spray(e.p, N, Math.min(14, e.v * 1.6), 1, 3 + e.v * 0.5, 0.4, 0.006, WHITE, 14); this.chips(e.p, N, Math.min(9, e.v), 2.5, e.mat === 'leaf' ? LEAF : BARK, 0.012); if (e.v > 3) this.puff(e.p[0], e.p[1], e.p[2], N[0] * 0.6, N[1] * 0.6, N[2] * 0.6, 1.4, 0.10, 0.55, 0.4, 0, 0, DUST, HOT, 2, 0.05); } break;
+      case 'knock': if (e.v > 1.5 && e.p) { const m = e.mat, white = m === 'snow' || m === 'ice'; this.face(e.p, UP); this.spray(e.p, N, Math.min(14, e.v * 1.6), 1, 3 + e.v * 0.5, 0.4, 0.006, WHITE, 14); this.chips(e.p, N, Math.min(9, e.v), 2.5, m === 'leaf' ? LEAF : m === 'stone' ? GRIT : white ? SNOW : BARK, 0.012); if (e.v > 3) this.puff(e.p[0], e.p[1], e.p[2], N[0] * 0.6, N[1] * 0.6, N[2] * 0.6, 1.4, 0.10, 0.55, 0.4, 0, 0, m === 'stone' ? ASH : white ? SNOW : DUST, HOT, 2, 0.05); } break;
       case 'crash': this.fall(f, false); break;
       case 'down': this.fall(f, true); break;
       case 'back': if (cold && this.wreck) { this.burst(this.last, UP, 0, 0.72, 'wreck'); const q = this.fires[0].t > 0 ? this.fires[1] : this.fires[0]; for (let i = 0; i < 3; i++) q.p[i] = this.last[i]; q.t = 3.2; } if (cold) { this.wreck = false; this.rival.level.fill(1); } break;
@@ -84,8 +89,10 @@ export class FightFx {
   strike(p, d, cold) {
     const on = this.face(p, d), n = N, c = cold ? ICE : HOT, near = (p[0] - this.eye[0]) ** 2 + (p[1] - this.eye[1]) ** 2 + (p[2] - this.eye[2]) ** 2 < 900; for (let i = 0; i < 3; i++) B[i] = p[i] + n[i] * 0.02; this.flare(B, 0.16, cold ? ICE : WHITE, 9, 0.07); this.spray(B, n, 6, 2, 9, 0.3, 0.005, cold ? ICE : WHITE, 20, null, 0.9, 2.5);
     this.bit(BIT.hot, B[0], B[1], B[2], 0, 0, 0, rr(1.4, 2.6), 0.011, c, 16, 0, 0, 1); if (!near) return;      // the hole glows on a while
-    const k = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]; D[0] = d[0] - 1.7 * k * n[0]; D[1] = d[1] - 1.7 * k * n[1]; D[2] = d[2] - 1.7 * k * n[2]; for (let i = 0; i < 3; i++) A[i] = n[i] * 0.7 + D[i] * 0.3; if (on === 'ground') this.chips(B, A, 7, 3.6, EARTH, 0.010, 1.0); else { this.chips(B, A, 5, 4.2, PALE, 0.007, 1.2); this.chips(B, A, 4, 3, BARK, 0.011, 1.3); if (on === 'leafy') this.chips(B, A, 5, 1.6, LEAF, 0.014, 2.4, 3.2, 0.22); }
-    const q = on === 'ground' ? 0.42 : 0.34; this.puff(B[0], B[1], B[2], n[0] * 1.5, n[1] * 1.5 + 0.1, n[2] * 1.5, rr(0.8, 1.3), 0.035, q, 0.42, 0, 0, on === 'ground' ? MUD : DUST, HOT, 3.5, 0.06, 0.8); if (R() < 0.5) this.lamp(B, cold ? COLD : WARM, 3.2, 0.05, 0, 1, 3.5, 0.05);
+    const k = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]; D[0] = d[0] - 1.7 * k * n[0]; D[1] = d[1] - 1.7 * k * n[1]; D[2] = d[2] - 1.7 * k * n[2]; for (let i = 0; i < 3; i++) A[i] = n[i] * 0.7 + D[i] * 0.3; if (on === 'ground') this.chips(B, A, 7, 3.6, EARTH, 0.010, 1.0); else if (on === 'snow') this.chips(B, A, 9, 3.2, SNOW, 0.012, 0.9, 2.2);
+    else if (on === 'ice') { this.chips(B, A, 7, 5, FROST, 0.008, 1.2); this.chips(B, A, 4, 3, SNOW, 0.010, 0.9, 2.2); } else if (on === 'stone') { this.chips(B, A, 6, 5, GRIT, 0.007, 1.2); this.chips(B, A, 4, 3.4, STONE, 0.012, 1.4); }      // stone: sharp pale grit and a few heavier chips, no splinters
+    else { this.chips(B, A, 5, 4.2, PALE, 0.007, 1.2); this.chips(B, A, 4, 3, BARK, 0.011, 1.3); if (on === 'leafy') this.chips(B, A, 5, 1.6, LEAF, 0.014, 2.4, 3.2, 0.22); }
+    const q = on === 'ground' || on === 'snow' ? 0.42 : on === 'stone' ? 0.40 : 0.34; this.puff(B[0], B[1], B[2], n[0] * 1.5, n[1] * 1.5 + 0.1, n[2] * 1.5, rr(0.8, 1.3) * (on === 'stone' ? 1.3 : 1), 0.035, q, on === 'snow' ? 0.55 : 0.42, 0, 0, on === 'ground' ? MUD : on === 'snow' || on === 'ice' ? SNOW : on === 'stone' ? ASH : DUST, HOT, 3.5, 0.06, 0.8); if (R() < 0.5) this.lamp(B, cold ? COLD : WARM, 3.2, 0.05, 0, 1, 3.5, 0.05);
   }
   hurt(e) {
     const f = e.who, p = e.p, v = f.v, me = f.me, l = Math.hypot(p[0] - f.p[0], p[1] - f.p[1], p[2] - f.p[2]) || 1; for (let i = 0; i < 3; i++) A[i] = (p[i] - f.p[i]) / l; if (e.how === 'missile') { this.spray(p, UP, 14, 4, 14, 0.7, 0.007, WHITE, 24, v); if (!me) this.rival.hot = 1; return; }
@@ -96,16 +103,16 @@ export class FightFx {
     m.from = [...m.p]; m.run = 0; const v = f.v, d = m.d, c = f.me ? WHITE : ICE; if (f.me && this.fpv) { const C = this.cam; for (let i = 0; i < 3; i++) m.from[i] = this.eye[i] - C[1][i] * 0.20 + C[2][i] * 0.35; } for (let i = 0; i < 5; i++) this.puff(m.p[0], m.p[1], m.p[2], v[0] * 0.6 - d[0] * rr(0.4, 2) + rr(-1, 1), v[1] * 0.6 - d[1] + rr(-0.7, 0.4), v[2] * 0.6 - d[2] * rr(0.4, 2) + rr(-1, 1), rr(0.8, 1.5), 0.05, 0.34, f.me && this.fpv ? 0.16 : 0.45, 0.5, 0.10, GREY, f.me ? HOT : ICE, 3, 0.15);
     this.spray(m.p, [-d[0], -d[1], -d[2]], 10, 3, 9, 0.35, 0.005, c, 18, v, 0.6); if (!f.me || !this.fpv) this.lamp(m.p, f.me ? WARM : COLD, 40, 0.06, 0, 1, 11, 0.1);
   }
-  // something blows up. cold: 1 for its missiles. n: which way it was going
+  // something blows up. cold: 1 for its missiles. n: which way it was going. In winter the floor is snow or ice, never open water: a low burst throws white. Against masonry: grit and grey dust
   burst(p, n, cold, size, why) {
-    const L = LOOKS.burst, k = size * L.size, fire = cold ? ICE : HOT, q = this.few, h = p[1] - this.J.height(p[0], p[2]), wet = p[1] < this.J.waterY + 0.3; this.lamp(p, cold ? [0.45, 0.80, 1] : [1, 0.70, 0.40], L.light * size, 0.045, L.fire * size, cold ? 0.13 : 0.20, L.reach, 0.25);
+    const L = LOOKS.burst, k = size * L.size, fire = cold ? ICE : HOT, q = this.few, J = this.J, w = J.winter, h = p[1] - (w ? Math.max(J.height(p[0], p[2]), J.waterY) : J.height(p[0], p[2])), wet = !w && p[1] < J.waterY + 0.3, stone = (why === 'wood' || why === 'wreck') && this.stony(p, 0.9); this.lamp(p, cold ? [0.45, 0.80, 1] : [1, 0.70, 0.40], L.light * size, 0.045, L.fire * size, cold ? 0.13 : 0.20, L.reach, 0.25);
     this.flare(p, 2.5 * k, cold ? ICE : WHITE, 22, 0.10); this.flare(p, 0.9 * k, WHITE, 60, 0.07);
     for (let i = Math.round(13 * q); i > 0; i--) { const u = rr(-1, 1), a = R() * TAU, s = Math.sqrt(1 - u * u), v = (i < 4 ? 0.6 : rr(1.6, 6.5)) * k; this.puff(p[0] + s * Math.cos(a) * 0.15, p[1] + u * 0.12, p[2] + s * Math.sin(a) * 0.15, s * Math.cos(a) * v + n[0] * 1.5, u * v + n[1], s * Math.sin(a) * v + n[2] * 1.5, L.smoke * (i & 1 ? rr(0.7, 1.15) : rr(0.12, 0.4)), (i < 4 ? 0.52 : 0.34) * k, rr(0.9, 1.7) * k, rr(0.6, 1.0), rr(0.80, 1.05), i < 4 ? rr(0.20, 0.34) : rr(0.08, 0.24), BLAST, fire, 6.5, 0.32); }      // the fireball: it burns a tenth of a second or two, then is smoke
     for (let i = Math.round(5 * q); i > 0; i--) { const a = R() * TAU, v = rr(0.8, 2.6) * k; this.puff(p[0], p[1], p[2], Math.cos(a) * v, rr(0, 1.2), Math.sin(a) * v, L.smoke * rr(0.9, 1.4), 0.35 * k, rr(1.2, 1.9) * k, 0.30, 0, 0, cold ? [0.34, 0.36, 0.38] : [0.22, 0.21, 0.20], fire, 2.2, 0.22); }
     const c = cold ? ICE : WHITE; this.spray(p, ALL, 48, 5, 26, 0.95, 0.0075, c, 34, null, 1.6, 2.0, 0.4); this.spray(p, ALL, 16, 2, 8, 1.6, 0.006, HOT, 20, null, 1.8, 1.0, 0.4); if (why === 'window') this.spray(p, n, 22, 8, 22, 0.7, 0.007, c, 30, null, 0.5, 2.2);      // in a gap it comes out at the front, like out of a barrel
-    this.chips(p, UP, 12, 9, [0.06, 0.06, 0.065], 0.012, 1.6, 1); if (h < 2.2 && !wet) for (let i = Math.round(9 * q); i > 0; i--) { const a = i / 9 * TAU + R(), v = rr(2, 5); this.puff(p[0] + Math.cos(a) * 0.4, p[1] - h + 0.12, p[2] + Math.sin(a) * 0.4, Math.cos(a) * v, rr(0.2, 1.1), Math.sin(a) * v, rr(1.6, 3), 0.16, rr(0.6, 1.1), 0.45, 0, 0, [0.20, 0.155, 0.105], fire, 3.4, 0.05, 0.8); }
-    if (h < 2.2) this.chips([p[0], p[1] - h + 0.05, p[2]], UP, 14, 5, wet ? [0.5, 0.52, 0.55] : EARTH, 0.014, 1.3); if (why !== 'wreck') this.chips(p, UP, 12, 3.4, LEAF, 0.015, 3, 2.6, 0.16);
-    this.chips(p, UP, 9, 6, PALE, 0.010, 1.4, 1.2); const S = this.stage.shock; S[0] = p[0]; S[1] = p[1]; S[2] = p[2]; this.shockT = 0;
+    this.chips(p, UP, 12, 9, [0.06, 0.06, 0.065], 0.012, 1.6, 1); if (h < 2.2 && !wet) for (let i = Math.round(9 * q); i > 0; i--) { const a = i / 9 * TAU + R(), v = rr(2, 5); this.puff(p[0] + Math.cos(a) * 0.4, p[1] - h + 0.12, p[2] + Math.sin(a) * 0.4, Math.cos(a) * v, rr(0.2, 1.1), Math.sin(a) * v, rr(1.6, 3), 0.16, rr(0.6, 1.1), 0.45, 0, 0, w ? SNOW : [0.20, 0.155, 0.105], fire, 3.4, 0.05, 0.8); }
+    if (h < 2.2) this.chips([p[0], p[1] - h + 0.05, p[2]], UP, 14, 5, wet ? [0.5, 0.52, 0.55] : w ? SNOW : EARTH, 0.014, 1.3); if (why !== 'wreck') this.chips(p, UP, 12, 3.4, w ? SNOW : LEAF, 0.015, 3, 2.6, 0.16);      // what rains down after it: leaves, or in winter the snow off the boughs
+    this.chips(p, UP, 9, 6, stone ? GRIT : PALE, 0.010, 1.4, 1.2); if (stone) { this.chips(p, UP, 8, 5, STONE, 0.014, 1.6, 1.1); for (let i = Math.round(4 * q); i > 0; i--) { const a = R() * TAU, v = rr(0.8, 2.2); this.puff(p[0], p[1], p[2], Math.cos(a) * v, rr(0.1, 0.9), Math.sin(a) * v, rr(2, 3.4), 0.2, rr(0.7, 1.2), 0.4, 0, 0, ASH, fire, 2.6, 0.08); } } const S = this.stage.shock; S[0] = p[0]; S[1] = p[1]; S[2] = p[2]; this.shockT = 0;
   }
   // the rival or you, brought down (or flown into something)
   fall(f, shot) {
@@ -179,7 +186,7 @@ export class FightFx {
   }
   pieces(d) {
     const V = this.rival.shards; let a = 0, b = 0; for (const s of this.shards) {
-      if (!s.on) continue; s.t += d; if (s.t > 7) { s.on = false; continue; } const p = s.p, v = s.v; if (!s.rest && d > 0) { const k = Math.exp(-d * 0.5); v[1] -= 9.81 * d; for (let i = 0; i < 3; i++) { v[i] *= k; p[i] += v[i] * d; } const h = Math.max(this.J.height(p[0], p[2]), this.J.waterY - 0.1) + 0.03; if (p[1] < h) { p[1] = h; const f = -v[1]; v[1] = f * 0.32; v[0] *= 0.6; v[2] *= 0.6; s.w.multiplyScalar(0.5); if (f > 2.5) { B[0] = p[0]; B[1] = p[1]; B[2] = p[2]; this.chips(B, UP, 3, 2, EARTH, 0.01, 0.8); this.spray(B, UP, 3, 1, 4, 0.3, 0.004, HOT, 14); } if (f < 0.7) s.rest = true; }
+      if (!s.on) continue; s.t += d; if (s.t > 7) { s.on = false; continue; } const p = s.p, v = s.v; if (!s.rest && d > 0) { const k = Math.exp(-d * 0.5); v[1] -= 9.81 * d; for (let i = 0; i < 3; i++) { v[i] *= k; p[i] += v[i] * d; } const h = Math.max(this.J.height(p[0], p[2]), this.J.waterY - (this.J.winter ? 0 : 0.1)) + 0.03; if (p[1] < h) { p[1] = h; const f = -v[1]; v[1] = f * 0.32; v[0] *= 0.6; v[2] *= 0.6; s.w.multiplyScalar(0.5); if (f > 2.5) { B[0] = p[0]; B[1] = p[1]; B[2] = p[2]; this.chips(B, UP, 3, 2, this.J.winter ? SNOW : EARTH, 0.01, 0.8); this.spray(B, UP, 3, 1, 4, 0.3, 0.004, HOT, 14); } if (f < 0.7) s.rest = true; }
         const w = s.w, l = w.length() * d; if (l > 1e-5) { V1.copy(w).normalize(); Q1.setFromAxisAngle(V1, l); s.q.premultiply(Q1); } s.e += d * 34 * this.few * Math.max(0, 1 - s.t / 0.9); while (s.e > 1) { s.e--; this.puff(p[0], p[1], p[2], v[0] * 0.3, v[1] * 0.3 + 0.2, v[2] * 0.3, rr(0.5, 1.1), 0.04, rr(0.14, 0.28), 0.20, 0, 0, FUME, HOT, 2, 0.3); } if (s.t < 1.4) { const g = 18 * (1 - s.t / 1.4), k = s.rest ? 0 : -1 / 50; this.stage.sparks.bit(p[0], p[1], p[2], 0.013, p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k, BIT.hot, HOT[0] * g, HOT[1] * g, HOT[2] * g, 0); } }
       const kind = s.kind, m = V[kind], i = kind ? b++ : a++, o = i * 4; if (i >= 12) continue; V2.set(p[0], p[1], p[2]); m.setMatrixAt(i, M4.compose(V2, s.q, V1.setScalar(s.s * clamp((7 - s.t) * 2, 0.001, 1)))); m.own[o] = 1; m.own[o + 1] = 0; m.own[o + 2] = 0.75; m.own[o + 3] = i * 0.37;
     }

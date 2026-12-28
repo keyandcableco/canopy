@@ -48,7 +48,7 @@ Nothing random at run time in the world: `growJungle` takes a seed and gives the
 ### bake → assets/
 `assets/assets.json`:
 ```js
-{ surfaces: { forest_leaves_02: { size: 2.0 /* metres one repeat covers */, diff: 'surf/x_diff.jpg', nor: 'surf/x_nor.jpg', arh: 'surf/x_arh.jpg' }, ... },   // eight surfaces, the last two rock. nor: OpenGL normals. arh: R ambient occlusion, G roughness, B height
+{ surfaces: { forest_leaves_02: { size: 2.0 /* metres one repeat covers */, diff: 'surf/x_diff.jpg', nor: 'surf/x_nor.jpg', arh: 'surf/x_arh.jpg' }, ... },   // eleven surfaces, in the order of the layers the card draws them with: 0 to 2 bark, 3 to 5 ground, 6 rock_face_03, 7 mossy_rock, 8 snow_02, 9 large_sandstone_blocks_01, 10 concrete_layers_02. nor: OpenGL normals. arh: R ambient occlusion, G roughness, B height
   species: { fern_02: { diff: 'plants/fern_02_diff.webp' /* RGBA, colour bled out under the cut-out edge, alpha scaled per mip not needed */, nor: '..._nor.webp', arh: '..._arh.webp' /* R AO, G roughness, B how much light comes through: 0 bark, 1 thin leaf */, leaf: true }, ... },
   meshes: { fern_02_a: { species: 'fern_02', group: 'fern', lo: [x,y,z], hi: [x,y,z], lods: [ { tris, dist /* use it from this many metres on, at scale 1 */, v: [first vertex, count], i: [first index, count] }, ... ] }, ... },
   bin: 'meshes.bin', layout: { pos: [byte offset], nor: [..], uv: [..], col: [..], idx: [..] },      // whole file: pos Float32 x3, nor Int8 x4 (normalised, w 0), uv Float32 x2, col Uint8 x4, idx Uint32 (indices count from the mesh's own first vertex)
@@ -57,17 +57,17 @@ Nothing random at run time in the world: `growJungle` takes a seed and gives the
 `col`: R baked ambient occlusion inside the plant; G sway (0 at the root or stem, 255 at a leaf tip); B a random number per leaf or frond (to vary tint and sway); A spare (255).
 A mesh stands on its origin, y up, real size in metres. Groups: `fern`, `broad` (anthurium, calathea, weed), `small` (sorrel, periwinkle, small weeds, small fern), `shrub` (shrub_03, shrub_04), `epi` (what grows on limbs: small ferns, anthurium, sorrel),
 `rock`, `log`, `stick`, `canopy` (leafy branch ends made from the pachira and other leaves: a piece 1.5 to 3.5 m across, growing along +y from its origin, with real leaves near and few flat cards far), `drape` (hanging leafy vine ends, growing along -y).
-Budget: under 45 MB on disk, under 1.2 GB on the card. The last LOD of every leafy mesh is under 24 triangles; the first under 2,500 (logs and rocks 6,000).
+Budget: under 54 MB on disk (50.9 used since the snow and the two kinds of masonry came, 2026-12-28), under 1.2 GB on the card. The last LOD of every leafy mesh is under 24 triangles; the first under 2,500 (logs and rocks 6,000).
 
 ### grow → `growJungle({ seed, meshes /* assets.meshes, for sizes and groups */, density = 1 })` (js/grow/index.js)
 ```js
 { ground: { x0, z0, n, step, h: Float32Array(n*n) /* row by row, z then x: h[iz*n+ix] */, mix: Uint8Array(n*n*4) /* leaf litter, mud, moss, wet: 0..255 */ },
-  height(x, z), waterY,                          // the stream: water lies wherever the ground is below waterY
-  bark: [ { pos: Float32Array, nor: Float32Array, uv: Float32Array /* metres round, metres along */, col: Uint8Array /* x4: R occlusion (255 open), G moss, B wet or dark, A sway */, idx: Uint32Array, surf: 0..2 /* bark_brown_02, japanese_camphor_bark, bark_willow_02 */, lo, hi } ],      // trunks, buttress roots, limbs, vines: cut into cells about 24 m across for culling
+  height(x, z), waterY, winter,                  // the stream: water lies wherever the ground is below waterY. winter 1: snow lies and that water is ice (see Snow and ruins)
+  bark: [ { pos: Float32Array, nor: Float32Array, uv: Float32Array /* metres round, metres along */, col: Uint8Array /* x4: R occlusion (255 open), G moss, B wet or dark, A sway */, idx: Uint32Array, surf: 0..2 /* bark_brown_02, japanese_camphor_bark, bark_willow_02; masonry is bark too, with surf 6, 7, 9 or 10: see Snow and ruins */, lo, hi } ],      // trunks, buttress roots, limbs, vines: cut into cells about 24 m across for culling
   items: { 'fern_02_a': Float32Array, ... },     // per mesh name, 10 numbers each: x, y, z, qx, qy, qz, qw, scale, tint (-1..1, dry to lush), occlusion (0..1, 1 open)
   sky: { o: [x,y,z], step, n: [nx,ny,nz], v: Uint8Array },      // how much of the sky each point of the air sees through the leaves, 0..255, x fastest then y then z
-  solids,                                        // a Solids (js/fly/collide.js) with everything a quad can hit, `mat` 'hard' for wood and rock, 'leaf' for soft things; solids.ground = height
-  windows: [ { c: [x,y,z], n: [nx,ny,nz], w, h, kind: 'limb'|'root'|'vine'|'log'|'fork', level: 1..3 } ],      // the gap's middle, the way through, its clear width and height
+  solids,                                        // a Solids (js/fly/collide.js) with everything a quad can hit, `mat` 'hard' for wood and rock, 'leaf' for soft things; solids.ground = height (in winter the deck: ice where the stream is). Stonework has mat 'stone'
+  windows: [ { c: [x,y,z], n: [nx,ny,nz], w, h, kind: 'limb'|'root'|'vine'|'log'|'fork'|'stone', level: 1..3, route /* its route, or -1: free-style, counts in any order */ } ],      // the gap's middle, the way through, its clear width and height
   spawn: { p: [x,y,z], yaw },
   tour: [[x,y,z], ...] }                          // a closed loop through many windows, clear of everything by 0.6 m, for the demo camera and for timing
 ```
@@ -119,7 +119,7 @@ You shoot warm (amber), it shoots cold (cyan). Nothing in the jungle is cyan, so
 - `flight.left`: metres to the edge of the area, negative beyond it; `flight.high`: the edge is the ceiling; `flight.signal` 0..1 from the edge to where the video is gone, EDGE metres on. `PLAY` (js/const.js): the area's radius, round the middle of the world.
 
 **Events**, `F.on(e)`, passed to `event(e)` of fx, noises and display. `e.is`, mostly with `who` (a fighter):
-begin; count { n }; go; round { b }; strike { p, d } (a round on wood); knock { v, mat, p } (the rival touches something); hurt { by, p, n, part, how 'gun' or 'missile' }; shield { p } (hit while safe); jam, cool (guns too hot, ready again); locking, locked, unlocked; launch { m }; shaken { m, w }; boom { m, p, why 'hit', 'wood', 'window', 'spent' }; supply { w, got: ['cool', 'missile', 'hull', a part] }; crash { why }; down { by, how 'gun', 'missile', 'prop', 'crash' }; back; over (who won).
+begin; count { n }; go; round { b }; strike { p, d, mat 'wood', 'stone', 'ground', 'snow' or 'ice' } (a round on something, `Fight.struck`); knock { v, mat, p } (the rival touches something); hurt { by, p, n, part, how 'gun' or 'missile' }; shield { p } (hit while safe); jam, cool (guns too hot, ready again); locking, locked, unlocked; launch { m }; shaken { m, w }; boom { m, p, why 'hit', 'wood', 'window', 'spent' }; supply { w, got: ['cool', 'missile', 'hull', a part] }; crash { why }; down { by, how 'gun', 'missile', 'prop', 'crash' }; back; over (who won).
 
 **Budget** for everything a fight adds, on this laptop: 1.2 ms of GPU, 1.5 ms of JavaScript a frame, no garbage in the steady state, no hitch at the first shot or burst (make and draw everything once while loading).
 
@@ -191,12 +191,12 @@ Built 2026-12-24/25. Every 210 to 320 m of river is a place of its own, with 48 
 | which place where | js/grow/places.js: `stretch(seed, metres)` (name, from, to, mid), `share(place, metres)` (0..1, how much of it), `PLACES` (what each changes in the land, gaps and trees). Seven, never the same twice running: flooded, gorge, hall, thicket, clearing, fallen, figs |
 | how it is grown | js/grow/country.js `mood(z)` mixes a place into the usual numbers; `rock()` (a gorge's walls), `glade()` (a clearing), gaps of make `hollow` (P.hollow in windows.js: a fallen giant one flies through); `growSlings` in vines.js (lianas across a gorge) |
 | rock | `rock_face_03` and `mossy_rock` (Poly Haven, CC0), layers 6 and 7; `wall()` and `steep` in `groundFS` (forest-glsl.js): laid on from the side wherever the ground is steep. Compiled with `RIVER` or `ROCK` only, so today's round jungle doesn't pay for it |
-| light | js/render/lights.js: `LIGHTS` (morning, mist, storm, gold, moon: what each changes in `LOOK`), `hour(metres)` (one light every 5,184 m, the last 40% of it sliding into the next), `breathe` (each place's own air), `Lightning`. Rain is drawn after the smoothing and the motion blur (`rainVS` in air.js), which would wipe it away |
+| light | js/render/lights.js: `LIGHTS` (morning, mist, storm, gold, moon, and winter for the snow arena only: what each changes in `LOOK`), `hour(metres)` (one light every 5,184 m, the last 40% of it sliding into the next), `breathe` (each place's own air), `Lightning`. Rain is drawn after the smoothing and the motion blur (`rainVS` in air.js), which would wipe it away |
 | sound | `rain`, `night`, `thunder()` in js/sound.js: crickets and frogs by night, hardly a bird in the rain |
-| arenas | js/grow/arenas.js: name, light and what is different; `growJungle({ arena })`, `Land.other`, `Land.rock` (rock wherever there is no stream and no easy or middle route: a net of canyons), `Land.deck` (ground or water). Row `arena` in js/game.js, on the title and after a fight too |
+| arenas | js/grow/arenas.js: name, light and what is different (six: jungle, flooded, gorge, snow, ruins, hall); `growJungle({ arena })`, `Land.other`, `Land.rock` (rock wherever there is no stream and no easy or middle route: a net of canyons), `Land.deck` (ground or water). Row `arena` in js/game.js, on the title and after a fight too |
 
-- **`arena: 'jungle'` is the round jungle as it always was**, to the same hash. Whatever is changed for the others must leave every random draw of it alone: `node tools/test-grow.mjs` has to end on e05b190f (21708fc until 2026-12-26, when the gaps were grown from real limbs).
-- `node tools/test-grow.mjs --arena gorge` and `node tools/test-fight.mjs --arena gorge` check the others. The rivals were tuned in the jungle; elsewhere the test lets a fight lean a little further. Two of its checks look at the one worst of 216 fights and so fail now and then by luck, with the old gaps too: "longest without contact" (the scripted beginner parks somewhere) and "highest over the ground" (in the gorge one of the places where a rival comes back is 24 m up; in the flooded arena and the hall one fight in 216 went 0.1 to 0.7 m over the limit since the gaps were changed, none before). Fly others before blaming a change: `--from 25`.
+- **`arena: 'jungle'` is the round jungle as it always was**, to the same hash. Whatever is changed for the others must leave every random draw of it alone: `node tools/test-grow.mjs` has to end on feb0164b (21708fc until 2026-12-26, when the gaps were grown from real limbs; e05b190f until the loose logs were laid on the ground, 2026-12-27).
+- `node tools/test-grow.mjs --arena gorge`, `node tools/test-fly.mjs game --arena gorge` and `node tools/test-fight.mjs --arena gorge` check the others (any name in `ARENAS`; a wrong one is said and ends the test). The rivals were tuned in the jungle; elsewhere the test lets a fight lean a little further. Two of its checks look at the one worst of 216 fights and so fail now and then by luck, with the old gaps too: "longest without contact" (the scripted beginner parks somewhere) and "highest over the ground" (in the gorge one of the places where a rival comes back is 24 m up; in the flooded arena and the hall one fight in 216 went 0.1 to 0.7 m over the limit since the gaps were changed, none before). Fly others before blaming a change: `--from 25`.
 - Pictures: `view.html?q=high&arena=flooded` (in its own light), `&light=storm` or `LIGHT('moon')` in a `--do` for any light anywhere, `&light=day` for what it is so far up the river.
 - A new place: numbers in `PLACES`, its air in `AIR` (lights.js), then `test-river --long` and `test-journey --long` for every seed in `RIVERS`, because the whole river after the change is another.
 
@@ -217,6 +217,37 @@ Built 2026-12-24/25. A river of its own with one way through it, gaps close toge
 - `node tools/test-run.mjs [--long] [--seed 5] [--far 60] [--runs 6]`: gaps, spacing, sizes, room; then robots with a wandering hand, from master to beginner: the better one flies, the further one comes. A storm may only go into `STORMS` after it passed.
 - `index.html?auto=run` starts it at once; `GAME.robot(11)` flies it.
 
+## Snow and ruins
+Built 2026-12-28. Greg asked for a snow environment and for free-style windows and routes round ruins: ancient temple stone, abandoned modern concrete, an old bridge over the stream. Arenas first: `snow` (Winter wood: snow, ice, the concrete shell of a works) and `ruins` (The lost temple, in the mist). Nothing is copied from a real site, a film or a game: the stonework is grown from numbers.
+
+| Part | Files |
+|---|---|
+| the stonework | js/grow/ruins.js: `Ruins` (`claim` takes its sites and the route gaps that become stone before the trees are planted, `level` flattens the ground under them, `lay` plans, `build` makes bark and solids). `SITES`: temple: hall, colonnade, terrace, tower; works: shell, pipes, ruin. `MAKES`: which route gaps are a bridge's arch, a gate or a door. A wall or floor is a slab cut by marching squares on a grid of 0.34 m; `block` (boxes), `drum` (columns, pipes), `root` (fig roots over the walls), `tint` (what lies on stone) |
+| snow and ice, seen | `WINTER` (uWeather.z) in js/render/glsl.js; programs compiled with `SNOW` only for a world in winter (`Stage.lit`), so no other world pays; snow on ground, bark and leaves in forest-glsl.js, the ice in light.js, falling flakes in air.js (`LOOK.flakes`, uWeather.w), light `winter` in lights.js |
+| surfaces | `snow_02` (layer 8), `large_sandstone_blocks_01` (9), `concrete_layers_02` (10), Poly Haven, CC0; the temple's rubble is `mossy_rock` (7), the works' bridge `rock_face_03` (6): `LOOK` in ruins.js |
+| flying | `under(x, z)` in the Quad's world (js/fly/flight.js gives it in winter only): what the floor is made of, 'snow' or 'ice'. `BOUNCE` in physics.js: stone, snow (swallows a bounce), ice (slides). `quad.knockMat`: what the last hard knock was on. No water crash when `J.winter` (`_trouble`) |
+| sound | `sound.winter` 0..1, set in `sky()` in js/game.js beside rain and night: no insects, frogs or drips, a rare bird (`COLD`), the stream nearly silent, a wind with gusts (`_gale`, made when the first winter world is entered), the quad a little crisper. `hit(v, 'stone' / 'ice' / 'snow')`: a hard knock with grit, the same with a ring, a soft crump |
+| the fight | `Fight.struck(p)` names what a round hit, the strike event carries it as `mat`. js/fight/fx.js: `face()` (ice, snow, stone, leafy, wood, ground), `stony()`, grey dust and chips off stone, white puffs off snow, a burst throws snow where it would throw earth and leaves. js/fight/noises.js: samples `stone` and `crump` |
+| the words | `place()` and `grown()` in js/game.js: "The winter wood to yourself", "Growing the lost temple" (the arena's name, its first letter small where it follows another word) |
+
+The contract:
+
+- `J.winter` (0 or 1) is the world, not the light: snow lies and the stream is ice. `J.height` stays the bed and `J.waterY` stays 0, the level of the ice; `J.solids.ground` is then `Land.deck` = max(bed, waterY), so a quad lies on the ice and the rival's map stands on it.
+- Masonry is bark geometry: entries of `J.bark` with `surf` 6, 7, 9 or 10, uv in metres, col = [R occlusion, G moss or what lies on top, B wet streaks, A 0 (stone does not sway)].
+- Stone solids carry `{ mat: 'stone', what: 'ruins' }`.
+- An opening in stone is an ordinary window: `{ c, n, w, h, kind: 'stone', level, route, make, ring, R }`. `route` -1 is free-style: on no route, it counts whenever it is threaded. The winter wood has 51 windows (27 of stone, 12 free-style), the lost temple 56 (32 of stone, 17 free-style).
+- `J.stats.stone` (only where there are ruins): tris, hard, boxes, blocks, roots, and `opens`, the points tools/test-grow.mjs holds free.
+
+Traps:
+
+- **"snow" on `stage.fx`, the lens and the journey is video static**, and was long before there was weather. Weather is `winter` (it lies) and `flakes` (it falls). Never reuse the word.
+- **`J.height` is the bed under the ice.** Whatever stands, lands or bursts on the floor in winter has to ask max(height, waterY) (`Land.deck`, `solids.ground`, `Fight.room`, the height on the display, `burst()` in fx.js). test-fly's "frames under the ground" and its two landings on ice (set down, and dropped from 0.9 m) hold the flight to it; it leaves "water loses the video" out there and says so.
+- **The jungle must not notice**: `under` is null outside winter, so `_hit` names the floor 'ground' as always; `Ruins` has its own `rng(seed, 'ruins')` and is only made where an arena has `ruins`; the `SNOW` programs are others. `node tools/test-grow.mjs` on feb0164b and `node tools/test-fly.mjs` with the numbers it always had are the proof.
+- **What one sees of stone is what one hits**: cells of a slab wholly of stone are boxes, cut cells are their own triangles in the solids, and test-grow samples 5,000 points on the drawn stone and every opening's rim (0 off, 0 shut). A drum that is a column must stand upright (`cyl`); a pipe is hit by its skin.
+- `DAY` in lights.js is the river's five lights by name, not `Object.keys(LIGHTS)`: winter is no hour of the journey.
+- A round's `mat` comes from the stone solids within 0.15 m of where it stopped (`struck`): on a root that lies on a wall it may say stone. Only dust and noise hang on it.
+- The rival was not tuned for either arena and no fights were flown in them when they were built (the map and 120 of 120 ways round are checked: `node tools/test-fight.mjs nav --arena snow`). Fly the 216 before trusting a rival there: `node tools/test-fight.mjs --arena snow`.
+- The winter sounds were judged by their numbers, not yet by ear.
 ## The gaps, grown from real limbs
 Built 2026-12-26. Greg: the gaps "tend to end up looking a lot alike". They did because every one began as an ellipse and its limbs were pushed onto the rim and smoothed there. Now a gap is what crossing wood leaves open.
 

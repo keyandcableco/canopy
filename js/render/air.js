@@ -28,6 +28,7 @@ void main() {
   float c = dot(d, uSun.xyz), ph = hg(c, .72) * .62 + hg(c, .2) * .42 + .012, j = ignT(gl_FragCoord.xy), T = 1., t0 = 0., k1 = per(.021), k2 = per(.067); vec3 L = vec3(0.);
   // away from the sun mist takes the blue-green of the forest, towards it the warmth of the light
   vec3 cool = mix(mix(vec3(.60, .84, .66), vec3(.90, .93, .78), smoothstep(-.4, 1., c)), vec3(.98, 1., 1.02), smoothstep(uFog.z + 26., uFog.z + 44., eye.y + d.y * min(len, 60.)));
+  cool = mix(cool, mix(vec3(.80, .90, 1.07), vec3(1.), smoothstep(-.4, 1., c)), WINTER);      // over snow there is no green in it: blue away from the sun, white towards it
   for (int i = 0; i < STEPS; i++) {
     float f = (float(i) + 1.) / float(STEPS), t1 = D * pow(f, 1.55), dt = t1 - t0, t = t0 + dt * j; t0 = t1; vec3 p = eye + d * t, q = fold(p);
     float n = texture(tNoise, vec2(q.x + q.y * .6 + uCam.w * .16, q.z - q.y * .4) * k1).r + texture(tNoise, vec2(q.x - q.y * .5, q.z + q.y * .7 + uCam.w * .22) * k2).g * .5; float den = airDensity(p.y) * mix(.45, 1.4, n * .72);
@@ -71,4 +72,18 @@ void main() {
   gl_Position = uVP * vec4(p, 1.); float px = .0030 * uRes.y * .5 / (uMisc.y * l), a = smoothstep(.08, .45, o + r * .16) * min(1., px) * smoothstep(B * .5, B * .3, l) * smoothstep(.3, .9, l); vC = vec4(uSkyE.rgb * (.55 + 1.1 * o) * uRain.x, a); if (a < .01) gl_Position = vec4(2., 2., 2., 1.);
 }`;
 export const rainFS = /* glsl */`uniform sampler2D tDepth; in vec4 vC; out vec4 o; void main() { if (gl_FragCoord.z > texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r) discard; o = vec4(vC.rgb * vC.a, 0.); }`;
-export const moteFS = /* glsl */`in vec4 vC; out vec4 o; void main() { vec2 q = gl_PointCoord * 2. - 1.; float a = max(0., 1. - dot(q, q)); o = vec4(vC.rgb * a * a * vC.a, 0.); }`;
+// snow: flakes in the same two boxes, falling a good metre a second and wandering as they do. Each is a soft dot drawn out along the way it went while the shutter was open, which at speed is mostly the
+// camera's way. Under dense crowns fewer get through; one that falls through a sun shaft lights up
+export const flakeVS = FRAME + TOOLS + AIR + LIGHT + /* glsl */`
+out vec4 vC; flat out vec4 vS; flat out float vPx; float h1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
+void main() {
+  int k = gl_VertexID; float i = float(k), near = float(k % 3 != 0), B = mix(256. / 12., 256. / 32., near), r = h1(i + 7.), t = uCam.w; vec3 v = vec3(.45 + .3 * r, -1.0 - .55 * r, .22), p = vec3(h1(i + 1.), h1(i + 2.), h1(i + 3.)) * B + v * t;
+  float a1 = t * (.7 + r) + r * 40., a2 = t * (.6 + .8 * r) + r * 70., sw = .14 + .22 * r; p.xz += vec2(sin(a1), cos(a2)) * sw; v.xz += vec2(cos(a1) * (.7 + r), -sin(a2) * (.6 + .8 * r)) * sw; p = uCam.xyz + mod(p - uCam.xyz, B) - B * .5;
+  vec3 c = clamp((uCam.xyz - uCam0.xyz) / max(uUV.w, .004), -45., 45.), q = fold(p); float l = distance(p, uCam.xyz), o = skyOpen(q); vec4 a = uVP * vec4(p, 1.), b = uVP * vec4(p - (v - c) * .0125, 1.); if (a.w < .06 || b.w < .06) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  vec2 d = (a.xy / a.w - b.xy / b.w) * .5 * uRes.xy; float len = min(length(d), 48.), size = mix(.005, .013, r * r) * uRes.y * .5 / (uMisc.y * l), rad = clamp(size, 1.05, 14.); vec3 s = sunUV(q); float sun = s.z <= 0. ? 1. : textureLod(tSun, s, 0.);
+  float al = min(1., size * size / (rad * rad)) * rad / (rad + len * .45) * mix(.22, 1., smoothstep(.04, .5, o + r * .12)) * smoothstep(.012, .05, o) * smoothstep(B * .5, B * .3, l) * smoothstep(.25, .8, l) * .85;
+  gl_Position = vec4(mix(a.xy / a.w, b.xy / b.w, .5), a.z / a.w, 1.); vPx = 2.4 * rad + len + 1.; gl_PointSize = vPx; vS = vec4(len > .01 ? d / length(d) : vec2(1., 0.), len * .5, rad); vC = vec4(uSkyE.rgb * (.22 + .85 * o) + uSunE.rgb * sun * .42, al); if (al < .012) gl_Position = vec4(2., 2., 2., 1.);
+}`;
+export const flakeFS = /* glsl */`uniform sampler2D tDepth; in vec4 vC; flat in vec4 vS; flat in float vPx; out vec4 o;
+void main() { if (gl_FragCoord.z > texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r) discard; vec2 q = (gl_PointCoord - .5) * vec2(1., -1.) * vPx; float d = length(q - vS.xy * clamp(dot(q, vS.xy), -vS.z, vS.z)) / vS.w, a = vC.a * exp(-d * d * 2.4); o = vec4(vC.rgb * a, a); }`;
+export const moteFS =/* glsl */`in vec4 vC; out vec4 o; void main() { vec2 q = gl_PointCoord * 2. - 1.; float a = max(0., 1. - dot(q, q)); o = vec4(vC.rgb * a * a * vC.a, 0.); }`;

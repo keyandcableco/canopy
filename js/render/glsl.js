@@ -27,9 +27,15 @@ layout(std140) uniform Frame {
   vec4 uShock;     // a burst that shakes the leaves: centre, how far its front has got (0 = none)
   vec4 uSunIn, uVolIn;      // river only: where the sun map and the sky volume hold what belongs there: middle x, z, half size x, z (the sun map's measured where the rays meet y = 0)
   vec4 uFar;       // river only: the render origin's true place x, z, less whole 8192 m; how much of the wide view above the trees there is (far.js); -
-  vec4 uWeather;   // night, rain, -, -
+  vec4 uWeather;   // night, rain, winter (snow lies, the stream is ice), how hard snow falls
 };
 #define PI 3.14159265
+// winter, 0 or 1. Only the programs compiled for a snowed-in world (SNOW) and the guests ask the frame; for all others it is nothing, and the compiler takes every line of it out again: the jungle pays nothing for the snow
+#if defined(SNOW) || defined(GUEST)
+#define WINTER uWeather.z
+#else
+#define WINTER 0.
+#endif
 // which world is this? The big passes are compiled for one of them (ROUND or RIVER), so neither pays for the other; whoever has no such define (guests, sparks) asks the frame
 #if defined(ROUND)
 #define UPRIVER false
@@ -109,12 +115,13 @@ Sky skyFrom(vec3 p) {      // how open the sky is here, from where the light com
   Sky s; const vec2 k = vec2(1., -1.); float e = 2.2; vec3 q = p + vec3(0., .8, 0.);
   float a = skyOpen(q + e * k.xyy), b = skyOpen(q + e * k.yyx), c = skyOpen(q + e * k.yxy), d = skyOpen(q + e * k.xxx);
   s.open = .25 * (a + b + c + d); s.dir = normalize(vec3(0., .10 + .25 * s.open, 0.) + a * k.xyy + b * k.yyx + c * k.yxy + d * k.xxx);
-  float g = sunny(p - vec3(0., .8, 0.), 1.4), h = sunny(p, 2.6); s.bounce = uSunE.rgb * vec3(.105, .088, .034) * (g + h); return s;
+  float g = sunny(p - vec3(0., .8, 0.), 1.4), h = sunny(p, 2.6); s.bounce = uSunE.rgb * mix(vec3(.105, .088, .034), vec3(.25, .28, .33), WINTER) * (g + h); return s;      // (snow sends most of the sun back up, a little blue)
 }
 vec3 ambient(Sky s, vec3 n, float ao) {
   float w = .5 + .5 * dot(n, s.dir); vec3 sh = shLight(n);
   vec3 sky = uSkyE.rgb * s.open * mix(.18, 1.25, w * w) * mix(vec3(1.), sh, .55);
-  vec3 leak = uSkyE.w * vec3(.74, .95, .52) * (.62 + .38 * n.y) * (.35 + .65 * w) * (.45 + 2.2 * s.open);      // light sifted green through the leaves above
+  vec3 leak = uSkyE.w * mix(vec3(.74, .95, .52), vec3(.82, .90, 1.), WINTER) * (.62 + .38 * n.y) * (.35 + .65 * w) * (.45 + 2.2 * s.open);      // light sifted green through the leaves above
+  if (WINTER > 0.) sky += uSkyE.rgb * vec3(.80, .86, .95) * WINTER * (.05 + .30 * s.open) * (.5 - .5 * n.y);      // the sky's light too comes back off the snow: what faces down is not dark in winter
   return (sky + leak + s.bounce * (.62 - .38 * n.y)) * ao;
 }
 float ggx(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d); }
@@ -134,7 +141,7 @@ vec3 lit(vec3 p, vec3 n, vec3 v, vec3 alb, float ao, float rough, float trans, f
   if (trans > .01 || nl > 0.) vis = sunAt(q + n * (nl > 0. ? .035 : -.02) + L * (trans > .01 ? .07 : .03), n, jit, taps);
   vec3 f0 = mix(vec3(.04), alb, metal), dif = alb * (1. - metal), h = normalize(L + v); float nh = max(dot(n, h), 0.), lh = max(dot(L, h), 0.);
   // light through a leaf is yellower and more saturated than light off it
-  vec3 thru = pow(alb, vec3(.72)) * vec3(1.05, 1.0, .32) * trans;
+  vec3 thru = pow(alb, vec3(.72)) * mix(vec3(1.05, 1.0, .32), vec3(.90, .97, 1.04), WINTER) * trans;      // (through snow: white, a breath of blue)
   float micro = mix(1., ao, .5);      // small crevices see little of the sun either
   vec3 c = uSunE.rgb * vis * micro * (dif * max(nl, 0.) * (1. - .35 * trans) + thru * (max(-nl, 0.) * .9 + .10));
   c += ambient(s, n, ao) * dif * (1. - .3 * trans) + ambient(s, -n, ao) * thru * .55;

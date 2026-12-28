@@ -54,7 +54,7 @@ def main():
     if len(E) != e['w'] * e['h'] * 4 or not np.isfinite(E).all() or E.min() < 0: no('env', len(E))
     for k, v in total.items(): print(k); [print('   ', x) for x in v]
     print(f'on disk {disk / 1e6:.1f} MB; on the card with mips, uncompressed {card / 1e6:.0f} MB'); print('\n'.join(['BAD'] + bad) if bad else 'all good')
-    if disk > 45e6: print('over 45 MB'); return 1
+    if disk > 54e6: print('over 54 MB'); return 1
     return 1 if bad else 0
 
 

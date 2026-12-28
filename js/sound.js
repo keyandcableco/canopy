@@ -4,6 +4,7 @@
 //   wind, leaves, video noise ─────────────────────────────────────────────────────────────────────────────────────────┤
 //   knocks, the tick of a window ──────────────────────────────────────────────────────────────────────────────────────┼─ limiter ─ soft clip (never above 0.9) ─ volume
 //   the jungle: insects round you, birds and frogs somewhere, drips, the stream where it is; with a shared forest echo ┘
+//   in winter (`winter`, 0..1) instead of most of that: wind in bare crowns with soft gusts, a rare bird far off, the stream a trickle under its ice
 //   before the limiter sits the ear, which a burst close by can dull for a second; warnings and the like (`top`) go in after both, so nothing dulls them or pushes them down
 //
 // The insects, the stream and each bird's call are worked out once, sample by sample, when the game loads (about a tenth of a second), so they cost next to nothing in flight.
@@ -55,6 +56,11 @@ const CALLS = {
   frog: [1.5, 2, 0, (b, s) => { const f = rr(520, 680), n = 2 + Math.floor(R() * 3); for (let i = 0; i < n; i++) note(b, s, i * 0.26, 0.13, f, f * 0.86, 0.5, { a: 0.01, d: 0.05, am: [68, 0.8], harm: [1, 0.6, 0.45, 0.2] }); }],
   peep: [1.2, 2, 0, (b, s) => { const f = rr(2350, 2800); for (let i = 0; i < 3; i++) note(b, s, i * 0.31, 0.06, f, f * 1.03, 0.3, { a: 0.006, d: 0.045 }); }]
 };
+// who is left in winter: a tit's two thin notes, the second lower; a crow, far off. [seconds, draw(b, sr)]
+const COLD = {
+  tit: [1.5, (b, s) => { const f = rr(3350, 3900), n = R() < 0.4 ? 2 : 1; for (let i = 0; i < n; i++) { note(b, s, i * 0.72, 0.26, f, f * 0.99, 0.4, { a: 0.03, d: 0.1, harm: [1, 0.03] }); note(b, s, i * 0.72 + 0.31, 0.3, f * 0.81, f * 0.8, 0.36, { a: 0.03, d: 0.16, harm: [1, 0.03] }); } }],
+  crow: [1.6, (b, s) => { const f = rr(540, 640), n = 2 + Math.floor(R() * 2); for (let i = 0; i < n; i++) note(b, s, i * 0.44, 0.24, f * 1.08, f * 0.86, 0.45, { a: 0.02, d: 0.1, arc: 0.06, am: [rr(84, 104), 0.75], harm: [1, 0.85, 0.7, 0.55, 0.45, 0.3, 0.2] }); }]
+};
 
 // the harmonics of a turning motor with n blades: the blades' own notes strong, what the shaft and the magnets add weak. broken, 0..1: a chipped blade throws it off balance, so it
 // growls once a turn, far below its note
@@ -70,7 +76,7 @@ export class Sound {
     // what a fight does to all this (js/fight/noises.js sets it before each frame; as it stands here it changes nothing). pace: time runs slower, so all sinks in pitch. duck: jungle and wind step back,
     // 0..1, or come forward (below 0). hold: the motors step back, 0..1. give: everything but `top` gives way, 0..1 (after the limiter, which would fill the gap again). worn: what each propeller has lost, 0..1
     this.pace = 1; this.duck = this.hold = this.give = 0; this.worn = [0, 0, 0, 0]; this.wornAs = [0, 0, 0, 0];
-    this.vol = 0.7; this.ready = false; this.deep = this.loud = 1; this.wet = { x: 0, z: 0, d: 1e9, n: 0 }; this.nextCall = 2; this.nextDrip = 1; this.rain = this.night = 0; this.t = 0; this.quiet = 1; this.lastTick = 0;
+    this.vol = 0.7; this.ready = false; this.deep = this.loud = 1; this.wet = { x: 0, z: 0, d: 1e9, n: 0 }; this.nextCall = 2; this.nextDrip = 1; this.rain = this.night = this.winter = 0; this.t = 0; this.quiet = 1; this.lastTick = 0;
   }
   buf(b) { const a = this.c.createBuffer(1, b.length, this.c.sampleRate); a.copyToChannel(b, 0); return a; }
   run(b, to, rate = 1) { const s = this.c.createBufferSource(); s.buffer = b; s.loop = true; s.playbackRate.value = rate; s.connect(to); s.start(0, R() * b.duration); return s; }
@@ -95,15 +101,18 @@ export class Sound {
     const echo = c.createConvolver(); echo.normalize = false; echo.buffer = ir; echo.connect(this.world); this.echo = echo; this.birds = G(0.3, this.world); await rest();
     const place = (b, vol, far, bearing, up, rate) => { const p = this.spot(G(1, this.world), 9), g = G(vol, p); this.run(b, g, rate); return { p, far, bearing, up, g: g.gain, vol }; }, A = this.buf(MADE.cicada(sr)); await rest(); const B = this.buf(MADE.cicada(sr, 7100, 58, 17)); await rest(); const C = this.buf(MADE.crickets(sr)); await rest();
     this.round = [place(A, 0.30, 16, 0.6, 9, 1), place(A, 0.24, 22, 3.4, 12, 0.93), place(B, 0.16, 19, 2.1, 14, 1), place(B, 0.13, 24, 5.0, 10, 0.95), place(C, 0.42, 10, 4.2, -1, 1), place(C, 0.34, 13, 1.5, -1, 0.91)];
-    const air = G(0.3, this.world), one = this.buf(MADE.air(sr)); for (const [p, r] of [[-0.7, 1], [0.7, 0.94]]) { const s = c.createStereoPanner(); s.pan.value = p; s.connect(air); this.run(one, s, r); } await rest();
+    const air = this.airG = G(0.3, this.world), one = this.buf(MADE.air(sr)); for (const [p, r] of [[-0.7, 1], [0.7, 0.94]]) { const s = c.createStereoPanner(); s.pan.value = p; s.connect(air); this.run(one, s, r); } await rest();
     this.run(this.buf(MADE.rain(sr)), this.rainG = G(0, this.world)); await rest(); this.water = this.spot(this.world, 3.2); this.waterG = G(0, this.water); const st = this.buf(MADE.stream(sr)); this.run(st, this.waterG); this.enter(jungle); await rest();
-    this.calls = Object.entries(CALLS).map(([id, [secs, often, up, draw]]) => { const v = []; for (let i = 0; i < 2; i++) { const b = new Float32Array(Math.floor(secs * sr)); draw(b, sr); v.push(this.buf(b)); } return { id, often, up, v }; }); this.often = this.calls.reduce((a, b) => a + b.often, 0); this.ready = true;
+    this.calls = Object.entries(CALLS).map(([id, [secs, often, up, draw]]) => { const v = []; for (let i = 0; i < 2; i++) { const b = new Float32Array(Math.floor(secs * sr)); draw(b, sr); v.push(this.buf(b)); } return { id, often, up, v }; }); this.often = this.calls.reduce((a, b) => a + b.often, 0);
+    this.cold = Object.values(COLD).map(([secs, draw]) => { const v = []; for (let i = 0; i < 2; i++) { const b = new Float32Array(Math.floor(secs * sr)); draw(b, sr); v.push(this.buf(b)); } return { up: 14, v }; }); this.ready = true;
   }
   // something at a place in the jungle. ref: metres at which it is as loud as it is
   spot(to, ref) { const p = this.c.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = 1; if (to) p.connect(to); return p; }
   at(p, x, y, z) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; }
   // into another world, in another craft: where its water is, and how much deeper and softer its motors are than the five-inch's (js/fly/craft-spec.js)
-  enter(J, craft = null) { this.J = J; this.deep = craft ? craft.deep : 1; this.loud = craft ? craft.loud : 1; this.wet.d = 1e9; if (!J.mid && this.mapOf !== J) { this.mapOf = J; this._waterMap(); } }
+  enter(J, craft = null) { this.J = J; this.deep = craft ? craft.deep : 1; this.loud = craft ? craft.loud : 1; this.wet.d = 1e9; if (!J.mid && this.mapOf !== J) { this.mapOf = J; this._waterMap(); } if (J.winter && !this.gale) this._gale(); }
+  // the winter wind's own voice: a narrow rush that climbs as a gust comes. Made the first time a winter world is entered, so the jungle does not carry it
+  _gale() { this.galeF = this.F('bandpass', 420, 1.6, this.gale = this.G(0, this.world)); const s = this.c.createStereoPanner(); s.pan.value = -0.25; s.connect(this.galeF); this.run(this.pink, s, 0.83); }
   // the river goes on for ever, so there is no map of it: a few places round you are looked at in every frame, near ones more often, and the nearest wet one is kept until a nearer one is found. Only where the river stands: elsewhere its height takes long to work out
   _look(p) { const J = this.J, w = this.wet, dry = J.waterY - 0.03; w.d = J.ready(w.z) && J.height(w.x, w.z) < dry ? Math.hypot(w.x - p[0], w.z - p[2]) : 1e9; for (let i = 0; i < 3; i++) { const k = (w.n = (w.n + 1) % 90) / 90, r = 1 + 60 * k * Math.sqrt(k), a = w.n * 2.39996, x = p[0] + Math.cos(a) * r, z = p[2] + Math.sin(a) * r; if (r < w.d - 0.5 && J.ready(z) && J.side(x, z) < 50 && J.height(x, z) < dry) { w.x = x; w.z = z; w.d = r; } } }
   // for every 4 m of the ground: where the nearest water is
@@ -123,7 +132,7 @@ export class Sound {
         go(this.osc[i].frequency, Math.max(5, w / TAU * pace * (x > 0 && x < 1 ? 1 + x * rr(-0.03, 0.03) : 1)), 0.012, 0.001); go(this.amp[i].gain, 0.115 * k ** 0.95 * (0.6 + 0.55 * q.u[i]) * (x >= 1 ? 0.4 : 1 + x * rr(-0.35, 0.3)), 0.02); if (x < 1) loose = Math.max(loose, x * k); else loose = Math.max(loose, 0.25 * k);      // a motor that lost its propeller only whines
       }
       go(this.loose.gain, loose > 0 ? 1.1 * loose ** 0.8 : 0, 0.03); if (loose > 0) go(this.clatter.playbackRate, (0.6 + 1.5 * mid) * pace, 0.05, 0.03);
-      const push = clamp(0.35 * mid + 0.75 * load, 0, 1), wash = clamp(q.wash * 1.4 + (q.leaf || 0) * 0.5, 0, 1); go(this.own.gain, on * (1 - this.hold) * (fpv ? 1 : 0.8 / (1 + dist * 0.35)) * this.loud, on ? 0.05 : 0.03); go(this.tone.frequency, ((fpv ? 1500 : 1900) + 6200 * push) * pace * this.deep, 0.04, 0.02);
+      const push = clamp(0.35 * mid + 0.75 * load, 0, 1), wash = clamp(q.wash * 1.4 + (q.leaf || 0) * 0.5, 0, 1); go(this.own.gain, on * (1 - this.hold) * (fpv ? 1 : 0.8 / (1 + dist * 0.35)) * this.loud, on ? 0.05 : 0.03); go(this.tone.frequency, ((fpv ? 1500 : 1900) + 6200 * push) * pace * this.deep * (1 + 0.16 * this.winter), 0.04, 0.02);      // crisper in cold, dead air
       const h = 0.7 * mid ** 1.15 * (0.4 + 0.6 * load); go(this.chop.gain, h, 0.03); go(this.beat.gain, h * 0.35, 0.05); go(this.hiss.frequency, (1100 + 2600 * push) * pace * this.deep, 0.05, 0.02); go(this.shake[0].gain, 5 + wash * 90, 0.04); go(this.shake[1].gain, 5 + wash * 75, 0.04); go(this.flut.gain, h * wash * 0.8, 0.04);
       const ear = fpv ? 1 : 0.3, r = clamp(v / 26, 0, 1.3), wg = ear * 0.34 * r ** 1.5 * (1 - 0.5 * Math.max(0, duck)); go(this.windG.gain, wg, 0.08); go(this.gust.gain, wg * 0.45, 0.1); go(this.rush.frequency, (380 + 900 * r) * pace, 0.1, 0.02); go(this.buffet.gain, ear * 0.26 * r ** 2, 0.1);
       go(this.leaf.gain, clamp((q.leaf || 0) * (0.25 + v * 0.13), 0, 1.4) * ear ** 0.4, q.leaf ? 0.012 : 0.07);
@@ -133,15 +142,17 @@ export class Sound {
     // the jungle, softer under the motors of a craft you sit on
     const bed = !f ? 0.8 : !still ? 0.4 : 0.5; go(this.world.gain, bed * (1 - (duck > 0 ? 0.5 : 0.9) * duck), duck ? 0.08 : 0.3); const l = this.c.listener, s = Math.sin(yaw), c = Math.cos(yaw);
     if (l.positionX) { l.positionX.value = p[0]; l.positionY.value = p[1]; l.positionZ.value = p[2]; l.forwardX.value = -s; l.forwardY.value = 0; l.forwardZ.value = -c; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; } else { l.setPosition(p[0], p[1], p[2]); l.setOrientation(-s, 0, -c, 0, 1, 0); }
-    // the weather and the night (js/game.js sets them): cicadas by day, crickets and frogs by night, and hardly anyone in the rain
-    const { rain, night } = this; go(this.rainG.gain, 1.5 * rain, 0.6); for (const e of this.round) go(e.g, e.vol * (e.up < 0 ? 1 + 0.9 * night : 1 - 0.9 * night) * (1 - 0.8 * rain), 0.6);
+    // the weather and the night (js/game.js sets them): cicadas by day, crickets and frogs by night, and hardly anyone in the rain. In winter no insect at all, no drip, the stream nearly
+    // silent under its ice; instead the wind, which comes and goes in gusts a quarter of a minute long (gust: 0..1)
+    const { rain, night, winter } = this, gust = winter ? 0.5 + 0.5 * Math.sin(this.t * 0.37) * Math.sin(this.t * 0.113 + 1) : 0; go(this.rainG.gain, 1.5 * rain, 0.6); for (const e of this.round) go(e.g, e.vol * (e.up < 0 ? 1 + 0.9 * night : 1 - 0.9 * night) * (1 - 0.8 * rain) * (1 - winter), 0.6);
+    go(this.airG.gain, 0.3 + winter * (0.25 + 0.6 * gust), 0.7); if (this.gale) { go(this.gale.gain, winter * 0.5 * gust * gust, 0.7); go(this.galeF.frequency, 360 + 380 * gust, 0.7, 0.02); }
     for (const e of this.round) this.at(e.p, p[0] + Math.sin(e.bearing) * e.far, p[1] + e.up, p[2] + Math.cos(e.bearing) * e.far);
-    let wx, wz; if (this.J.mid) { this._look(p); wx = this.wet.x; wz = this.wet.z; } else { const N = this.wN, i = clamp(Math.floor(p[0] / this.wS + N / 2), 0, N - 1), j = clamp(Math.floor(p[2] / this.wS + N / 2), 0, N - 1); wx = this.wmap[(j * N + i) * 2]; wz = this.wmap[(j * N + i) * 2 + 1]; } const wd = this.J.mid ? this.wet.d : Math.hypot(wx - p[0], wz - p[2]); if (wd < 200) { const k = Math.min(1, wd / 2.5); this.at(this.water, p[0] + (wx - p[0]) * k, this.J.waterY, p[2] + (wz - p[2]) * k); } go(this.waterG.gain, wd < 200 ? 0.85 : 0, 0.3); this.nearWater = wd < 22;
-    if ((this.nextCall -= dt) < 0) { this.nextCall = rr(1.6, 6.5) * (f ? 1.5 : 1) * (1 + 2 * rain + 0.4 * night); this._call(p); } if ((this.nextDrip -= dt) < 0) { this.nextDrip = rr(0.25, 2.2) * (1 - 0.85 * rain); if (!f || q.agl > 0) this._drip(p); }
+    let wx, wz; if (this.J.mid) { this._look(p); wx = this.wet.x; wz = this.wet.z; } else { const N = this.wN, i = clamp(Math.floor(p[0] / this.wS + N / 2), 0, N - 1), j = clamp(Math.floor(p[2] / this.wS + N / 2), 0, N - 1); wx = this.wmap[(j * N + i) * 2]; wz = this.wmap[(j * N + i) * 2 + 1]; } const wd = this.J.mid ? this.wet.d : Math.hypot(wx - p[0], wz - p[2]); if (wd < 200) { const k = Math.min(1, wd / 2.5); this.at(this.water, p[0] + (wx - p[0]) * k, this.J.waterY, p[2] + (wz - p[2]) * k); } go(this.waterG.gain, wd < 200 ? 0.85 * (1 - 0.93 * winter) : 0, 0.3); this.nearWater = wd < 22;
+    if ((this.nextCall -= dt) < 0) { this.nextCall = rr(1.6, 6.5) * (f ? 1.5 : 1) * (1 + 2 * rain + 0.4 * night + 3 * winter); this._call(p); } if ((this.nextDrip -= dt) < 0) { this.nextDrip = rr(0.25, 2.2) * (1 - 0.85 * rain); if ((!f || q.agl > 0) && winter < 0.5) this._drip(p); }
   }
-  // a bird or a frog, somewhere round p
+  // a bird or a frog, somewhere round p. In winter one of the two that stayed, further off, and the snow gives little echo
   _call(p) {
-    let k = R() * this.often, c = this.calls[0]; for (const x of this.calls) { k -= x.often; if (k <= 0) { c = x; break; } } if (c.up === 0 ? !this.nearWater && this.night < 0.5 : R() < this.night * 0.85) return; const a = R() * TAU, d = c.up === 0 ? rr(5, 14) : rr(14, 48), s = this.c.createBufferSource(), g = this.G(rr(0.35, 0.8)), far = this.F('lowpass', 9000 - d * 120, 0.3), v = this.spot(this.birds, 7), wet = this.G(0.03 + d * 0.0022, this.echo);
+    const w = this.winter; let k = R() * this.often, c = this.calls[0]; for (const x of this.calls) { k -= x.often; if (k <= 0) { c = x; break; } } if (w > 0.5) c = this.cold[Math.floor(R() * this.cold.length)]; else if (c.up === 0 ? !this.nearWater && this.night < 0.5 : R() < this.night * 0.85) return; const a = R() * TAU, d = c.up === 0 ? rr(5, 14) : rr(14, 48) * (1 + 0.5 * w), s = this.c.createBufferSource(), g = this.G(rr(0.35, 0.8)), far = this.F('lowpass', 9000 - d * 120, 0.3), v = this.spot(this.birds, 7), wet = this.G((0.03 + d * 0.0022) * (1 - 0.6 * w), this.echo);
     s.buffer = c.v[Math.floor(R() * c.v.length)]; s.playbackRate.value = rr(0.93, 1.07); s.connect(far).connect(g).connect(v); g.connect(wet); this.at(v, p[0] + Math.sin(a) * d, p[1] + c.up, p[2] + Math.cos(a) * d); s.start(); s.onended = () => { v.disconnect(); wet.disconnect(); };
   }
   // a drop from a leaf onto another
@@ -151,9 +162,12 @@ export class Sound {
   _env(len, v, a, at, out) { const g = this.c.createGain(), t = this.c.currentTime + at; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.setTargetAtTime(0, t + a, Math.max(0.004, (len - a) / 5)); g.connect(out || this.fx); return g; }
   _tone(f, len, v, { to = f, a = 0.002, at = 0, type = 'sine', out } = {}) { const o = this.c.createOscillator(), t = this.c.currentTime + at; o.type = type; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(to, t + len); o.connect(this._env(len, v, a, at, out)); o.start(t); o.stop(t + len + 0.05); return o; }
   _noise(f, len, v, { q = 1, a = 0.001, at = 0, to = f, out } = {}) { const s = this.c.createBufferSource(), b = this.F('bandpass', f, q), t = this.c.currentTime + at; s.buffer = this.noiseB; if (to !== f) { b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(to, t + len); } s.connect(b).connect(this._env(len, v, a, at, out)); s.start(t, R() * 2); s.stop(t + len + 0.05); }
-  // carbon on wood: a dull thump, the plate's clack, a rattle after it. v: m/s
+  // carbon on wood: a dull thump, the plate's clack, a rattle after it. v: m/s. mat: what it touched (js/fly/physics.js BOUNCE)
+  // On snow a soft crump and nothing after it. On stone a short hard knock, higher and drier than wood, and grit coming off; ice is that, and it rings
   hit(v, mat) {
     if (!this.ready || this.c.currentTime - this.lastTick < 0.03) return; this.lastTick = this.c.currentTime; const k = clamp((v - 0.3) / 7, 0.03, 1) ** 0.75, r = rr(0.9, 1.12), soft = mat === 'ground' || mat === 'soft';
+    if (mat === 'snow') { this._noise(270 * r, 0.17, 1.0 * k, { q: 0.5, to: 130, a: 0.006 }); this._noise(1800 * r, 0.07, 0.2 * k, { q: 0.8, a: 0.004, at: 0.012 }); this._tone(76 * r, 0.09, 0.3 * k, { to: 48, a: 0.006 }); return; }
+    if (mat === 'stone' || mat === 'ice') { const ice = mat === 'ice'; this._tone((ice ? 240 : 185) * r, 0.05, 0.5 * k, { to: 90 }); this._noise((ice ? 3100 : 2300) * r, 0.016, 1.3 * k, { q: 1.6 }); this._noise(5200 * r, 0.008, 0.7 * k, { q: 1.2 }); if (ice) { this._tone(1870 * r, 0.16, 0.07 * k); this._tone(2930 * r, 0.11, 0.045 * k); } for (let i = 0; i < (k > 0.2 ? 4 : 2); i++) this._noise(rr(3200, 7500), 0.012, 0.3 * k / (1 + i), { q: 3, at: 0.025 + 0.03 * i + R() * 0.02 }); return; }
     this._tone((soft ? 105 : 150) * r, 0.11, 0.55 * k, { to: 58 }); if (soft) { this._noise(420 * r, 0.12, 0.8 * k, { q: 0.6 }); this._noise(2600, 0.09, 0.25 * k, { q: 0.7, at: 0.01 }); return; }
     this._noise(1250 * r, 0.035, 1.1 * k, { q: 2.2 }); this._noise(3300 * r, 0.02, 0.6 * k, { q: 2.6 }); this._tone(870 * r, 0.05, 0.16 * k, { type: 'triangle' }); this._tone(2140 * r, 0.03, 0.08 * k); if (k > 0.35) for (let i = 1; i < 4; i++) this._noise(rr(1500, 3800), 0.02, 0.3 * k / i, { q: 2.5, at: 0.05 * i + R() * 0.03 });
   }

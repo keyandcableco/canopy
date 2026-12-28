@@ -3,6 +3,7 @@
 // Also the shape of a trunk (Tree): its line, its thickness, the lobes and knobs of its surface, so that roots, limbs and vines can sit exactly on it.
 import { rng, sat, smooth, lerp, TAU, unit } from './num.js';
 import { SUN, HALF, PLAY } from '../const.js';
+import { Ruins } from './ruins.js';
 
 // The start: beside the stream, looking into the light.
 export const START = { x: -5, z: 50, yaw: -Math.atan2(3.5, 11.7) };
@@ -81,6 +82,7 @@ export function makePlan(seed, land) {
   for (const R of routes) R.flat = way(R);
   if (land.arena?.gorge) land.rock(land.arena.gorge, routes.filter(R => R.level < 3).map(R => R.flat));
   const flat = routes.flatMap(R => R.flat), road = (x, z) => { let b = 1e9; for (const p of flat) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < b) b = d; } return Math.sqrt(b); };
+  const ruins = land.arena?.ruins ? new Ruins(seed, land).claim(routes, wins, road) : null;          // stone instead of wood round some of them, and buildings between the ways (js/grow/ruins.js)
   // --- the trees the windows hang on
   const giant = (x, z, R, p) => { const t = new Tree(r, nz, 'giant', x, z, R, r.in(30, 34) + R * 5.5, { crown: 10.6 + R * 3.4 + r.in(0, 2.4), ...p }); trees.push(t); return t; }, { big: stout = 1, gap = 13, few = 1 } = land.arena || {};
   const mid = (x, z, R, H, p) => { const t = new Tree(r, nz, 'mid', x, z, R, H, { crown: r.in(2.6, 3.4) + R * 4.5, ...p }); trees.push(t); return t; };
@@ -100,26 +102,26 @@ export function makePlan(seed, land) {
   let n = trees.filter(t => t.kind === 'giant').length;
   for (let i = 0; i < 9000 && n < 74; i++) {          // first where you fly, then round the edge: fewer there, with wider crowns
     const inner = i < 3000, x = r.in(-HALF + 2, HALF - 2), z = r.in(-HALF + 2, HALF - 2), out = Math.hypot(x, z) > PLAY - 2; if (inner === out || (inner && n > 41)) continue; const R = (Math.pow(r(), 1.5) * 0.62 + (out ? 0.7 : 0.52)) * stout;
-    if (land.cliff(x, z) || !far(x, z, out ? 18 : gap, trees.filter(t => t.kind === 'giant')) || !far(x, z, 5)) continue; const [d, w] = wet(x, z); if (d < w + R + 1.2) continue;
+    if (land.cliff(x, z) || ruins?.built(x, z, R * 1.5 + 2.6) || !far(x, z, out ? 18 : gap, trees.filter(t => t.kind === 'giant')) || !far(x, z, 5)) continue; const [d, w] = wet(x, z); if (d < w + R + 1.2) continue;
     if (road(x, z) < R * 1.3 + 2.3 || Math.hypot(x - S.x, z - S.z) < 9) continue; giant(x, z, R, out ? { crown: r.in(14, 17) } : {}); n++;
   }
   // --- earth: mounds at the giants' feet (their roots add ridges when they grow)
   const quiet = (x, z) => wins.some(W => W.up < 3.5 && Math.hypot(W.x - x, W.z - z) < 3.4);
   for (const t of trees) if (t.kind === 'giant') { t.finList = fins(r, t, road, wins); land.bump(t.x, t.z, t.R * 1.7 + 0.5, 0.35 + 0.25 * t.R); for (const f of t.finList) { const c = Math.cos(f.a), s = Math.sin(f.a), x1 = t.x + c * f.L * 1.25, z1 = t.z + s * f.L * 1.25; if (!quiet(x1, z1)) land.bump(t.x + c * t.R, t.z + s * t.R, 0.75, 0.24 + 0.03 * f.L, x1, z1); } }
-  land.settle(); { const e = fromStart(0, 11); land.ease(S.x, S.z, e[0], e[1], 5, 0.3); }
+  land.settle(); { const e = fromStart(0, 11); land.ease(S.x, S.z, e[0], e[1], 5, 0.3); } ruins?.level();
   for (const t of trees) t.y0 = land.height(t.x, t.z);
   // --- now the heights: the windows, then the ways between them
   for (const R of routes) R.list.forEach((W, i) => {
     const g = (p, d) => land.deck(W.x + W.u[0] * p + W.n[0] * d, W.z + W.u[2] * p + W.n[2] * d), low = W.up < 3.4, m = Math.min(W.a, W.b);
-    if (W.make === 'span') W.y = land.waterY + W.b + 0.22; else W.y = land.deck(W.x, W.z) + W.up;
+    if (W.make === 'span' || W.make === 'bridge') W.y = land.waterY + W.b + 0.22; else W.y = land.deck(W.x, W.z) + W.up;
     if (W.fig) W.y = land.deck(W.fig.x, W.fig.z) + W.up;
-    if (low && !W.fig) { const e = sat((g(0, 5) - g(0, -5)) / 10 / 0.24 * 0.5 + 0.5) * 0.48 - 0.24; W.n = unit(W.n[0], W.make === 'span' ? 0 : e, W.n[2]); }
+    if (low && !W.fig) { const e = sat((g(0, 5) - g(0, -5)) / 10 / 0.24 * 0.5 + 0.5) * 0.48 - 0.24; W.n = unit(W.n[0], W.make === 'span' || W.kind === 'stone' ? 0 : e, W.n[2]); }          // (stone stands upright)
     if (low) for (let d = -4.5; d <= 4.5; d += 0.5) for (const p of [-0.35, 0, 0.35]) W.y = Math.max(W.y, g(p * W.a, d) + 0.8 * m + 0.14 - W.n[1] / Math.hypot(W.n[0], W.n[2]) * d);
-    if (W.make === 'arch' || W.make === 'lean') W.y = Math.max(W.y, g(0, 0) + W.b + 0.08);
+    if (W.make === 'arch' || W.make === 'lean' || W.make === 'door') W.y = Math.max(W.y, g(0, 0) + W.b + 0.08);
     if (land.arena?.gorge && W.make !== 'arch' && W.make !== 'lean' && W.make !== 'span') for (let d = -7; d <= 7; d += 0.5) for (const p of [-0.35, 0, 0.35]) W.y = Math.max(W.y, g(p * W.a, d) + 0.8 * m + 0.4);          // beside a wall: high enough to come away over it
   });
   for (const F of figs) { const y = Math.max(...F.wins.map(w => w.y)); for (const w of F.wins) w.y = y; }
-  for (const R of routes) R.list.forEach((W, i) => { const L = R.list, A = L[(i + L.length - 1) % L.length], B = L[(i + 1) % L.length]; if (W.up >= 3.4 && !W.fig) { const s = (B.y - A.y) / (Math.hypot(B.x - W.x, B.z - W.z) + Math.hypot(W.x - A.x, W.z - A.z)); W.n = unit(W.n[0], Math.max(-0.2, Math.min(0.2, s * 0.9)), W.n[2]); }
+  for (const R of routes) R.list.forEach((W, i) => { const L = R.list, A = L[(i + L.length - 1) % L.length], B = L[(i + 1) % L.length]; if (W.up >= 3.4 && !W.fig && W.kind !== 'stone') { const s = (B.y - A.y) / (Math.hypot(B.x - W.x, B.z - W.z) + Math.hypot(W.x - A.x, W.z - A.z)); W.n = unit(W.n[0], Math.max(-0.2, Math.min(0.2, s * 0.9)), W.n[2]); }
     const n = W.n; W.c = [W.x, W.y, W.z]; W.u = unit(-n[2], 0, n[0]); W.v = [W.u[1] * n[2] - W.u[2] * n[1], W.u[2] * n[0] - W.u[0] * n[2], W.u[0] * n[1] - W.u[1] * n[0]]; });
   // hosts stand where the window's true height wants them
   for (const W of wins) for (const t of W.posts || (W.host ? [W.host] : [])) { const o = t.off(W.make === 'fork' ? W.c[1] - W.b - t.y0 : W.c[1] - t.y0); t.x = W.x + W.u[0] * t.at[0] - o[0]; t.z = W.z + W.u[2] * t.at[0] - o[1]; t.y0 = land.height(t.x, t.z); if (t.H < W.c[1] - t.y0 + 8) t.H = W.c[1] - t.y0 + 9; if (t.kind === 'mid') t.hb = Math.max(t.hb, W.c[1] - t.y0 + W.b + 2.2); }
@@ -136,18 +138,19 @@ export function makePlan(seed, land) {
     if (R.level === 1) R.list.forEach((W, i) => { const V = R.list[(i + 1) % R.list.length], a = local(W, 0, 0, 4), b = local(V, 0, 0, -4), L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (W.fig !== V.fig || !W.fig) for (let s = 0; s < L; s++) keep.add(lerp(a[0], b[0], s / L), lerp(a[1], b[1], s / L), lerp(a[2], b[2], s / L), 0.4); }); }
   for (const W of wins) for (const d of [-4, -2.8, -1.6, -0.6, 0.6, 1.6, 2.8, 4]) { const m = Math.min(W.a, W.b), e = Math.max(W.a, W.b) - m, k = 1 - 0.12 * Math.abs(d); keep.add(...local(W, 0, 0, d), m); if (e > 0.1) for (const s of [-1, 1]) keep.add(...(W.a > W.b ? local(W, s * e * k, 0, d) : local(W, 0, s * e * k, d)), m * 0.97); }
   keep.add(S.x, land.deck(S.x, S.z) + 1.3, S.z, 2.2);
+  ruins?.lay(wins, keep, (x, z, R, H, y) => { const t = mid(x, z, R, H); t.y0 = y ?? land.height(x, z); return t; });
   // --- middle trees and poles where there is room, thicker at the edge
   const room = t => { for (let y = 0; y < t.H; y += 1.5) { const a = t.axis(y); if (keep.d(a[0], t.y0 + y, a[1]) < t.rad(y) + 0.3) return false; } return true; };
   const place = (count, tries, make, gapTall, gapSelf, all) => { let k = 0, rim = 0; const most = few < 1 ? [count * few * 0.6, count * 0.35] : null; for (let i = 0; i < tries && k < count; i++) { if (most && (i % 3 ? k - rim >= most[0] : rim >= most[1])) continue;          // (fewer inside; the edge stays closed)
     const e = i % 3 === 0 ? r.in(PLAY - 8, HALF + 14) : 0, a = r() * TAU, x = e ? Math.cos(a) * e : r.in(-HALF + 2, HALF - 2), z = e ? Math.sin(a) * e : r.in(-HALF + 2, HALF - 2); if (Math.abs(x) > HALF - 1.5 || Math.abs(z) > HALF - 1.5) continue; if (all && trees.some(t => t.kind === 'giant' && Math.hypot(t.x - x, t.z - z) < t.crown * 0.85)) continue;
-    if (nz.n2(x / 19 + 40, z / 19) < r.in(-0.75, 0.25) && !e) continue; const [d, w] = wet(x, z); if (d < w + 0.7 || land.cliff(x, z)) continue; if (Math.hypot(x - S.x, z - S.z) < 5 || figs.some(F => Math.hypot(F.x - x, F.z - z) < F.R + 3)) continue;
+    if (nz.n2(x / 19 + 40, z / 19) < r.in(-0.75, 0.25) && !e) continue; const [d, w] = wet(x, z); if (d < w + 0.7 || land.cliff(x, z) || ruins?.built(x, z, 1.1)) continue; if (Math.hypot(x - S.x, z - S.z) < 5 || figs.some(F => Math.hypot(F.x - x, F.z - z) < F.R + 3)) continue;
     let ok = true; for (const t of trees) { const D = (t.x - x) ** 2 + (t.z - z) ** 2, g = t.kind === 'giant' ? t.R * 1.5 + gapTall : t.kind === 'mid' ? gapSelf : gapSelf * 0.5; if (D < g * g) { ok = false; break; } } if (!ok) continue;
     const t = make(x, z); t.y0 = land.height(x, z); if (!room(t)) continue; trees.push(t); k++; if (e) rim++; } return k; };
   const mids = trees.filter(t => t.kind === 'mid').length;
   const gaps = place(60, 6000, (x, z) => { const R = r.in(0.2, 0.36); return new Tree(r, nz, 'mid', x, z, R, 13 + R * 32 + r.in(-1.5, 2.5), { crown: r.in(2.6, 3.6) + R * 6.5 }); }, 1.7, 5.5, true);
   place(250 - mids - gaps, 9000, (x, z) => { const R = Math.pow(r(), 1.4) * 0.22 + 0.08; return new Tree(r, nz, 'mid', x, z, R, 8 + R * 34 + r.in(-1.5, 2.5), { crown: r.in(1.9, 2.8) + R * 5.5 }); }, 1.7, 3.1);
   place(1000, 22000, (x, z) => { const R = r() < 0.55 ? r.in(0.009, 0.02) : r.in(0.018, 0.062); return new Tree(r, nz, 'pole', x, z, R, 1.1 + R * 105 + r.in(-0.5, 1.2), { crown: r.in(0.6, 1.1) + R * 8, amp: r.in(0.1, 0.5), per: r.in(1.1, 2.4), lx: r.bell() * 0.16, lz: r.bell() * 0.16 }); }, 0.6, 1.3);
-  return { routes, wins, trees, figs, keep, start: { x: S.x, z: S.z, yaw: S.yaw, fwd, right, fromStart }, road };
+  return { routes, wins, trees, figs, keep, ruins, start: { x: S.x, z: S.z, yaw: S.yaw, fwd, right, fromStart }, road };
 }
 
 // Buttress roots: thin curving fins. Their directions, lengths and heights, kept out of the routes' way. road(x, z): metres to the nearest route, from above

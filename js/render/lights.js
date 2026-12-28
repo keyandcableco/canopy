@@ -1,4 +1,4 @@
-// Canopy — js/render/lights.js: the five lights: morning, mist, storm, gold and moon. The sun never moves (the light holes in the crowns were grown for where it stands): a light is only other numbers in stage.look.
+// Canopy — js/render/lights.js: the lights: morning, mist, storm, gold and moon, and winter for the snow. The sun never moves (the light holes in the crowns were grown for where it stands): a light is only other numbers in stage.look.
 // Up the river they come one after the other, a day long as the whole journey, each sliding slowly into the next; an arena of the round jungle has one of its own.
 //
 //   shine(stage.look, 'moon')              one light                    shine(stage.look, 'storm', 'gold', .3)      part of the way from one to the next
@@ -6,17 +6,20 @@
 import { LOOK } from './stage.js';
 import { stretch, share } from '../grow/places.js';
 
-// what each light changes in LOOK (stage.js). rain: 0..1, night: 0..1 (for the sound: who sings)
+// what each light changes in LOOK (stage.js). rain: 0..1, night: 0..1 (for the sound: who sings), flakes: 0..1 (how hard snow falls; that it lies is the world's matter: jungle.winter)
 export const LIGHTS = {
   morning: {},
   mist: { sun: [6.5, 6.1, 5.3], sunMist: 1.5, sky: [3.4, 3.65, 3.75], fog: .040, fogH: 8, fogAll: .0042, haze: .0011, mistSky: .27, contrast: 1.42, colour: 1.12, wind: .5 },
   storm: { sun: [.55, .60, .66], sunMist: .6, sky: [1.55, 1.80, 2.0], leak: .50, fog: .012, fogH: 30, fogAll: .0056, haze: .0010, mistAll: .034, mistSky: .27, key: .40, evHi: 3.2, contrast: 1.50, colour: 1.08, wind: 3.2, rain: 1, fire: .6 },
   gold: { sun: [25, 13.2, 5.9], sunMist: 2.3, sky: [2.1, 2.0, 2.35], leak: .25, fogAll: .0025, haze: .00045, contrast: 1.52, colour: 1.18, wind: .8 },
-  moon: { sun: [.62, .95, 1.45], sunMist: 2.6, sky: [.045, .075, .135], leak: .05, fogAll: .0027, haze: .00030, mistAll: .045, key: .25, evHi: 4.2, contrast: 1.36, colour: .95, wind: .7, night: 1, fire: .22 }
+  moon: { sun: [.62, .95, 1.45], sunMist: 2.6, sky: [.045, .075, .135], leak: .05, fogAll: .0027, haze: .00030, mistAll: .045, key: .25, evHi: 4.2, contrast: 1.36, colour: .95, wind: .7, night: 1, fire: .22 },
+  // a winter morning, the low sun breaking through thin cloud while it still snows a little: cold white sun, a strong blue sky (the shadows on the snow are its colour), nothing sifted green. Exposed for the snow:
+  // bright, but with its drifts and tracks in it; the trunks go dark against it, as a camera has them. Not one of the river's lights
+  winter: { sun: [11.8, 11.0, 10.0], sunMist: 1.5, sky: [2.5, 3.2, 4.5], leak: .02, fog: .0085, fogH: 16, fogAll: .0034, mistAll: .030, mistSky: .30, mistSun: .034, shade: 1.25, key: .50, evLo: .12, evHi: 1.5, contrast: 1.40, colour: 1.02, wind: .55, flakes: .5 }
 };
-export const DAY = Object.keys(LIGHTS), HOUR = 5184, SLIDE = .4;      // metres of river to one light (five of them are the way from the first camp to the last), and how much of that slides into the next
+export const DAY = ['morning', 'mist', 'storm', 'gold', 'moon'], HOUR = 5184, SLIDE = .4;      // the river's day. Metres of river to one light (five of them are the way from the first camp to the last), and how much of that slides into the next
 
-const AS = ['rain', 'night'], FULL = Object.fromEntries(DAY.map(n => [n, { ...LOOK, ...LIGHTS[n] }]));
+const AS = ['rain', 'night', 'flakes'], FULL = Object.fromEntries(Object.keys(LIGHTS).map(n => [n, { ...LOOK, ...LIGHTS[n] }]));
 // between two lights every number goes by its ratio, so that a bright one does not drown the way to a dark one; rain and night may be 0 and go straight
 const mid = (a, b, k) => a === b ? a : a * (b / a) ** k;
 export function shine(look, a, b = a, k = 0) { const A = FULL[a], B = FULL[b]; for (const n in A) { const u = A[n], v = B[n]; if (typeof u === 'number') look[n] = AS.includes(n) ? u + (v - u) * k : mid(u, v, k); else { if (look[n] === LOOK[n]) look[n] = [...u]; for (let i = 0; i < 3; i++) look[n][i] = mid(u[i], v[i], k); } } return look; }
